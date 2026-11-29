@@ -436,3 +436,13 @@
 * **Root Cause:** Alias `nitro.alias.h3` sebelumnya diarahkan ke direktori paket `nitroH3Dir` (`C:/.../node_modules/@nuxt/nitro-server/node_modules/h3`) alih-alih berkas *entry* ESM `dist/index.mjs`, sehingga pada mode `nuxt dev` (`.nuxt/dev/index.mjs`) Rollup menuliskan path drive Windows mentah tanpa skema `file://` yang ditolak ESM loader Node.js (`Received protocol 'c:'`).
 * **Solution:** Mengarahkan `nitro.alias.h3` ke `nitroH3Entry` (`path.join(nitroH3Dir, "dist/index.mjs").replace(/\\/g, "/")`) dan memasukkannya ke `nitro.externals.inline` (`["opentype.js", nitroH3Entry]`), sambil mempertahankan `paths: { h3: [nitroH3Dir] }` untuk resolusi tipe TypeScript.
 * **Target Deadline:** Selesai (2026-11-30)
+
+
+## [P1] Pemuatan Otomatis `.env.local` pada Mode Pengembangan `nuxt dev` & Port Default `3000`
+
+* **Location:** `nuxt.config.ts`, `package.json` (`scripts.dev`)
+* **Severity:** High (Koneksi database lokal pada `.env.local` tidak terbaca otomatis saat menjalankan `nuxt dev`)
+* **Status:** Fixed
+* **Root Cause:** Berbeda dengan Next.js yang otomatis memuat `.env.local`, Nuxt CLI (`nuxt dev`) secara bawaan hanya memuat berkas `.env`, sehingga konfigurasi `DATABASE_*` dan `ADMIN_SECRET_KEY` di `.env.local` tidak terbaca dan memunculkan pemberitahuan *"Website belum terhubung ke database"*.
+* **Solution:** Menambahkan pemuatan aman `process.loadEnvFile(".env.local")` di awal `nuxt.config.ts` apabila berkas `.env.local` tersedia (tanpa menimpa variabel environment yang sudah ditetapkan), serta mengembalikan `scripts.dev` pada `package.json` ke `"nuxt dev"` (port standar `3000`).
+* **Target Deadline:** Selesai (2026-11-30)

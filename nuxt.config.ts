@@ -1,9 +1,17 @@
 // File: nuxt.config.ts
 
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
 import tailwindcss from "@tailwindcss/vite";
+
+// Muat .env.local secara otomatis (kompatibel dengan konvensi sebelumnya)
+// tanpa menimpa variabel yang sudah ditetapkan di environment proses atau .env.
+const envLocalPath = path.resolve(process.cwd(), ".env.local");
+if (existsSync(envLocalPath) && typeof process.loadEnvFile === "function") {
+  process.loadEnvFile(envLocalPath);
+}
 
 const require = createRequire(import.meta.url);
 const nitroServerEntry = require.resolve("@nuxt/nitro-server");
