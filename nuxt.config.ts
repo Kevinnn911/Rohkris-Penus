@@ -13,8 +13,25 @@ const nuxtErrorHandler = path
   .join(path.dirname(nitroServerEntry), "runtime/handlers/error")
   .replace(/\\/g, "/");
 
+const defaultSiteUrl = (
+  process.env.NUXT_PUBLIC_SITE_URL?.trim() ||
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+  process.env.SITE_URL?.trim() ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "") ||
+  (process.env.NODE_ENV === "production"
+    ? "https://rohkrissmkpluspnb.biz.id"
+    : "http://localhost:3000")
+).replace(/\/+$/, "");
+
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
+  runtimeConfig: {
+    public: {
+      siteUrl: defaultSiteUrl,
+    },
+  },
   css: ["~/assets/css/main.css"],
   modules: ["@nuxt/fonts", "@nuxt/eslint"],
   fonts: {
