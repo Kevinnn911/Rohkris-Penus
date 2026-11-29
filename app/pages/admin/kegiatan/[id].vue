@@ -7,7 +7,7 @@ import type { AdminEventDetailResponse } from "#shared/types/admin";
 definePageMeta({
   layout: "admin",
   middleware: ["admin-auth"],
-  key: (route) => route.fullPath,
+  key: (route) => String(route.params.id),
 });
 
 const route = useRoute();

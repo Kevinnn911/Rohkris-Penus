@@ -10,32 +10,14 @@ import type {
 import type { CollectiveParticipantInput, CollectiveTicketMode, StoredAnswers } from "#shared/types/forms";
 import { readDefinition } from "~~/server/utils/data/forms";
 import { execute, newId, nowDb, query, queryOne } from "~~/server/utils/db";
-import { syncCollectiveTicketsForEventInTx, syncEventTicketBenefitsInTx } from "~~/server/utils/tickets/sync";
 import {
-  DEFAULT_TICKET_BENEFITS,
   MAX_ATTENDEE_NAME_LENGTH,
   MAX_BENEFIT_KEY_LENGTH,
   MAX_BENEFIT_NAME_LENGTH,
-  buildPublicTicketPngUrl,
   generateTicketCode,
-  parseBenefitsConfig,
-  resolveAttendeeEmail,
-  resolveAttendeeName,
   resolveAttendeeOrg,
   resolveAttendeePhone,
 } from "~~/server/utils/tickets/ticket-code";
-
-export {
-  DEFAULT_TICKET_BENEFITS,
-  buildPublicTicketPngUrl,
-  parseBenefitsConfig,
-  resolveAttendeeEmail,
-  resolveAttendeeName,
-  resolveAttendeeOrg,
-  resolveAttendeePhone,
-  syncCollectiveTicketsForEventInTx,
-  syncEventTicketBenefitsInTx,
-};
 
 type DbTx = {
   execute: (sql: string, params?: unknown[]) => Promise<unknown>;

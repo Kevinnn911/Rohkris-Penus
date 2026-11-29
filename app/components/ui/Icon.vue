@@ -1,8 +1,10 @@
 <!-- File: app/components/ui/Icon.vue -->
 <script setup lang="ts">
+import type { ClassValue } from "clsx";
 import { computed, useAttrs } from "vue";
 
 import type { UiIconName } from "#shared/types/ui";
+import { cn } from "#shared/utils/cn";
 
 defineOptions({ inheritAttrs: false });
 
@@ -19,7 +21,7 @@ const props = withDefaults(
 const attrs = useAttrs();
 
 const svgClass = computed(() => {
-  const incoming = typeof attrs.class === "string" ? attrs.class.trim() : "";
+  const incoming = cn(attrs.class as ClassValue).trim();
   if (!incoming) return "size-5";
   return /\b(?:size-|w-|h-)/.test(incoming) ? incoming : `size-5 ${incoming}`;
 });

@@ -1,12 +1,14 @@
 # Rohkris Pelita Nusantara
 
-Website resmi **Rohani Kristen SMK PLUS PELITA NUSANTARA** — landing page publik
-untuk seluruh kegiatan Rohkris, dilengkapi panel admin agar pengurus dapat
-memperbarui konten tanpa menyentuh source code dan tanpa deploy ulang.
+Website resmi **Rohani Kristen SMK PLUS PELITA NUSANTARA** — portal informasi
+publik untuk seluruh kegiatan, jadwal, berita, dan dokumentasi Rohkris,
+dilengkapi panel admin, **Formulir Pendaftaran Internal**, serta **E-Tiket
+Digital QR & Barcode 1D** agar pengurus dapat mengelola konten dan peserta
+tanpa menyentuh source code.
 
-Pendaftaran peserta **tidak disimpan di website**. Tombol *Daftar Sekarang*
-hanya mengarahkan pengunjung ke tautan eksternal (Google Forms/Drive) yang
-diatur admin.
+Website dibangun dengan **Nuxt 4 (Vue 3 + Nitro + TypeScript + Tailwind CSS v4)**
+dan **MySQL**, dirancang untuk berjalan mandiri di **VPS Linux** (Node.js
+`>=20.19.0`, PM2 / systemd, dan Nginx reverse proxy).
 
 ---
 
@@ -16,13 +18,13 @@ diatur admin.
 2. [Instalasi dan menjalankan lokal](#2-instalasi-dan-menjalankan-lokal)
 3. [Menyiapkan database MySQL](#3-menyiapkan-database-mysql)
 4. [Membuat admin pertama](#4-membuat-admin-pertama)
-5. [Deploy ke hosting cPanel (Isolasi Penuh Multi-Website)](#5-deploy-ke-hosting-cpanel-isolasi-penuh-multi-website)
+5. [Deploy ke VPS (Node.js + PM2 + Nginx)](#5-deploy-ke-vps-nodejs--pm2--nginx)
 6. [Menjalankan test](#6-menjalankan-test)
 7. [Backup](#7-backup)
 8. [Environment variables](#8-environment-variables)
 9. [Cara menambah kegiatan dari panel admin](#9-cara-menambah-kegiatan-dari-panel-admin)
    - [Formulir internal (pengganti Google Form)](#formulir-internal-pengganti-google-form)
-   - [E-Tiket Digital & Pemindai Kode QR Multi-Fungsi](#e-tiket-digital--pemindai-kode-qr-multi-fungsi)
+   - [E-Tiket Digital & Pemindai Kode QR Multi-Fungsi](#e-tiket-digital-mode-perwakilankolektif--pemindai-universal-qr--barcode-1d)
 10. [Struktur proyek](#10-struktur-proyek)
 11. [Catatan keamanan](#11-catatan-keamanan)
 12. [Yang masih dibutuhkan dari pihak sekolah](#12-yang-masih-dibutuhkan-dari-pihak-sekolah)
@@ -33,13 +35,14 @@ diatur admin.
 
 | Kebutuhan | Versi |
 |---|---|
-| Node.js | **20 LTS+** (dikunci `>=20.9.0` di `package.json` dan `20` di `.nvmrc`) |
+| Node.js | **20 LTS+** (dikunci `>=20.19.0` di `package.json` dan `20` di `.nvmrc`) |
 | npm | 10+ |
-| Database | **MySQL 8.0.16+** atau **MariaDB 10.5+** (tersedia di hampir semua hosting cPanel) |
+| Database | **MySQL 8.0.16+** atau **MariaDB 10.5+** |
+| Process Manager (VPS) | **PM2** (`ecosystem.config.cjs`) atau **systemd** |
+| Reverse Proxy (VPS) | **Nginx** (dengan SSL Certbot / Let's Encrypt) |
 
-Semua data, akun admin, dan foto unggahan disimpan di hosting Anda sendiri.
-Tidak ada layanan pihak ketiga yang bisa menonaktifkan website karena tidak
-ada aktivitas.
+Semua data, akun admin, foto unggahan, dan berkas peserta tersimpan di server
+Anda sendiri tanpa ketergantungan pada layanan SaaS pihak ketiga.
 
 ---
 
@@ -47,11 +50,14 @@ ada aktivitas.
 
 ```bash
 npm install
-cp .env.example .env.local     # lalu isi koneksi database (bagian 3)
+cp .env.example .env.local     # lalu isi koneksi database & ADMIN_SECRET_KEY
 npm run dev
 ```
 
-Buka http://localhost:3000. Panel admin ada di `http://localhost:3000/admin/login?key=<ADMIN_SECRET_KEY>`.
+Server pengembangan berjalan di `http://localhost:3001`. Panel admin dapat dibuka
+melalui gerbang rahasia:
+`http://localhost:3001/admin/gate/<ADMIN_SECRET_KEY>` (atau
+`http://localhost:3001/admin/login?key=<ADMIN_SECRET_KEY>`).
 
 Untuk MySQL lokal di Windows bisa memakai **Laragon** atau **XAMPP**.
 
@@ -59,41 +65,50 @@ Perintah yang tersedia:
 
 | Perintah | Kegunaan |
 |---|---|
-| `npm run dev` | Menjalankan server pengembangan |
-| `npm run build` | Build produksi (menghasilkan `.next/standalone`) |
-| `npm start` | Menjalankan hasil build |
+| `npm run dev` | Menjalankan server pengembangan Nuxt 4 (port `3001`) |
+| `npm run build` | Build produksi Nitro `node-server` (menghasilkan `.output/server/index.mjs`) |
+| `npm start` | Menjalankan hasil build produksi (`node .output/server/index.mjs`) |
+| `npm run preview` | Alias menjalankan hasil build produksi (`.output/server/index.mjs`) |
 | `npm run admin:buat` | Membuat super admin / mengatur ulang kata sandi admin |
-| `npm run lint` | Memeriksa gaya kode |
-| `npm run typecheck` | Memeriksa tipe TypeScript |
-| `npm test` | Menjalankan unit test |
+| `npm run lint` | Memeriksa gaya kode (`eslint .`) |
+| `npm run typecheck` | Memeriksa tipe TypeScript & Nuxt (`nuxt typecheck`) |
+| `npm test` | Menjalankan seluruh unit test Vitest (`vitest run`) |
 
 ---
 
 ## 3. Menyiapkan database MySQL
 
-### Di cPanel
+### Di VPS Linux (MySQL / MariaDB)
 
-1. Buka **MySQL® Databases**.
-2. **Create New Database**, misalnya `rohkris`. cPanel menambahkan awalan
-   nama akun, jadi hasilnya seperti `akunanda_rohkris`.
-3. **Add New User** khusus untuk Rohkris dengan kata sandi yang kuat (pakai *Password Generator*).
-4. **Add User To Database**: pilih user dan database tadi, lalu centang
-   **SELECT, INSERT, UPDATE, DELETE** saja. Tidak perlu *ALL PRIVILEGES*.
-5. Buka **phpMyAdmin**, pilih database `akunanda_rohkris`, buka tab **Import**, unggah
-   `database/schema.sql`, lalu klik **Go**. (`database/schema.sql` sudah mencakup seluruh tabel termasuk Formulir Internal dan E-Tiket QR).
-6. (Opsional) Import juga `database/seed-demo.sql` untuk data contoh
-   berlabel `[DEMO]`. Hapus sebelum situs dibuka untuk umum:
+1. Masuk ke MySQL sebagai root:
+   ```bash
+   sudo mysql
+   ```
+2. Buat database dan user aplikasi khusus (cukup hak baca/tulis pada database
+   Rohkris, tidak perlu `ALL PRIVILEGES` global):
+   ```sql
+   CREATE DATABASE rohkris CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE USER 'rohkris_app'@'127.0.0.1' IDENTIFIED BY 'KATA_SANDI_KUAT';
+   GRANT SELECT, INSERT, UPDATE, DELETE ON rohkris.* TO 'rohkris_app'@'127.0.0.1';
+   FLUSH PRIVILEGES;
+   ```
+3. Impor skema lengkap (`database/schema.sql` sudah mencakup seluruh tabel
+   termasuk Formulir Internal dan E-Tiket QR):
+   ```bash
+   mysql -u root -p rohkris < database/schema.sql
+   ```
+4. (Opsional) Impor juga `database/seed-demo.sql` untuk data contoh berlabel
+   `[DEMO]`. Hapus sebelum situs dibuka untuk umum:
+   ```sql
+   DELETE FROM events        WHERE title LIKE '[DEMO]%';
+   DELETE FROM news_posts    WHERE title LIKE '[DEMO]%';
+   DELETE FROM announcements WHERE title LIKE '[DEMO]%';
+   DELETE FROM media_items   WHERE title LIKE '[DEMO]%';
+   ```
 
-```sql
-DELETE FROM events        WHERE title LIKE '[DEMO]%';
-DELETE FROM news_posts    WHERE title LIKE '[DEMO]%';
-DELETE FROM announcements WHERE title LIKE '[DEMO]%';
-DELETE FROM media_items   WHERE title LIKE '[DEMO]%';
-```
-
-> Import `schema.sql` lewat phpMyAdmin memakai akun cPanel, bukan user
-> aplikasi, karena membuat tabel butuh hak `CREATE`. User aplikasi cukup
-> punya hak baca/tulis.
+> Impor `schema.sql` dan file di `database/migrations/` memakai user admin
+> MySQL (`root`), bukan user aplikasi, karena pembuatan tabel/trigger
+> membutuhkan hak `CREATE` dan `TRIGGER`.
 
 ### Di komputer lokal
 
@@ -106,7 +121,7 @@ mysql -u root -p rohkris < database/seed-demo.sql   # opsional
 Lalu isi `.env.local`:
 
 ```bash
-DATABASE_HOST=localhost
+DATABASE_HOST=127.0.0.1
 DATABASE_PORT=3306
 DATABASE_NAME=rohkris
 DATABASE_USER=root
@@ -118,7 +133,8 @@ DATABASE_PASSWORD=
 ## 4. Membuat admin pertama
 
 Aplikasi sengaja **tidak memiliki akun bawaan**. Admin pertama dibuat lewat
-terminal dari folder aplikasi (env database harus sudah terisi):
+terminal dari folder aplikasi (env database harus sudah terisi di `.env` atau
+`.env.local`):
 
 ```bash
 npm run admin:buat
@@ -134,109 +150,132 @@ kata sandi tidak tampil di layar). Akun yang dibuat berperan **super admin**.
 
 ---
 
-## 5. Deploy ke hosting cPanel (Isolasi Penuh Multi-Website)
+## 5. Deploy ke VPS (Node.js + PM2 + Nginx)
 
-Butuh fitur **Setup Node.js App** di cPanel. Bila di dalam satu akun hosting
-cPanel sudah terdapat website lain yang sedang aktif (misalnya di `public_html`
-atau folder aplikasi lain), ikuti **Arsitektur Isolasi 5 Lapis** berikut agar
-website Rohkris berjalan mandiri 100% **tanpa menyentuh atau mengganggu website lain**:
+Arsitektur produksi menggunakan preset Nitro **`node-server`** yang
+menghasilkan bundel mandiri `.output/server/index.mjs`, berjalan pada
+`127.0.0.1:3000` di bawah PM2 (`ecosystem.config.cjs`) dan dilayani oleh
+Nginx reverse proxy dengan HTTPS.
 
-### Arsitektur Isolasi 5 Lapis (Zero-Interference)
+### Langkah pertama kali di VPS
 
-| Lapis Isolasi | Pengaturan Khusus Website Rohkris | Dampak ke Website Lain di Hosting |
-|---|---|---|
-| **1. Domain & Document Root** | Tambahkan domain (mis. `rohkrissmkpenus.web.id`) di menu **Domains → Create A New Domain**, matikan centang *Share document root*, dan arahkan Document Root ke folder terpisah (mis. `/home/akunanda/rohkrissmkpenus.web.id` atau `/home/akunanda/rohkris/public`). **JANGAN** memakai `/home/akunanda/public_html`. | Website utama di `public_html` atau addon domain lain tidak tersentuh. |
-| **2. Folder Aplikasi Node.js (`Application Root`)** | Simpan seluruh kode dan build di `/home/akunanda/rohkris`. Virtual environment Node.js otomatis terisolasi di `/home/akunanda/nodevenv/rohkris/20/`. | Proses, port internal Passenger, dan `node_modules` terpisah penuh dari aplikasi lain. |
-| **3. Database & User MySQL** | Buat database khusus `akunanda_rohkris` dan user khusus `akunanda_rohkris` yang hanya diberi hak `SELECT, INSERT, UPDATE, DELETE` pada `akunanda_rohkris`. | Tabel dan koneksi database website lain tidak dapat diakses atau terpengaruh. |
-| **4. Direktori Unggahan di Luar `public_html`** | Gunakan `/home/akunanda/rohkris-uploads` untuk `UPLOAD_DIR` (poster/galeri publik) dan `/home/akunanda/rohkris-form-uploads` untuk `FORM_UPLOAD_DIR` (berkas privat peserta). | Berkas unggahan tidak bercampur dengan media website lain dan aman saat deploy ulang. |
-| **5. Pre-built Standalone Bundle (`rohkris-build.zip`)** | Build dikompilasi di komputer lokal (`npm run build` + `powershell scripts/pack-build.ps1`), bukan di server cPanel. | Tidak mengonsumsi kuota CPU/RAM WebAssembly di server shared hosting sehingga website lain tetap cepat dan stabil. |
-
-### Langkah pertama kali
-
-1. **Siapkan domain terpisah**: di cPanel → **Domains**, tambahkan domain Rohkris dengan Document Root mandiri (di luar `public_html`).
-2. **Siapkan database mandiri** sesuai bagian 3.
-3. **Buat folder aplikasi dan folder unggahan terpisah** lewat File Manager atau Terminal cPanel:
+1. **Siapkan direktori aplikasi & penyimpanan persisten di luar folder build:**
    ```bash
-   mkdir -p ~/rohkris ~/rohkris-uploads ~/rohkris-form-uploads
-   chmod 750 ~/rohkris-uploads ~/rohkris-form-uploads
+   sudo mkdir -p /var/www/rohkris /var/lib/rohkris/uploads /var/lib/rohkris/form-uploads
+   sudo chown -R $USER:$USER /var/www/rohkris /var/lib/rohkris
+   chmod 750 /var/lib/rohkris/uploads /var/lib/rohkris/form-uploads
    ```
-4. **Setup Node.js App di cPanel → Create Application**:
-   - *Node.js version*: **20+** (disarankan 20 LTS atau 22).
-   - *Application mode*: Production
-   - *Application root*: `rohkris` (folder `/home/akunanda/rohkris`)
-   - *Application URL*: domain/subdomain Rohkris Anda (mis. `rohkrissmkpenus.web.id`)
-   - *Application startup file*: `.next/standalone/server.js`
-5. Tambahkan **Environment variables** di menu Setup Node.js App (khusus aplikasi `rohkris`):
-   - `DATABASE_HOST=localhost` (atau `127.0.0.1`)
-   - `DATABASE_NAME=akunanda_rohkris`
-   - `DATABASE_USER=akunanda_rohkris`
-   - `DATABASE_PASSWORD=kata_sandi_user_rohkris`
-   - `ADMIN_SECRET_KEY=isi-dengan-uuid-acak`
-   - `UPLOAD_DIR=/home/akunanda/rohkris-uploads`
-   - `FORM_UPLOAD_DIR=/home/akunanda/rohkris-form-uploads`
-   - `NEXT_PUBLIC_SITE_URL=https://rohkrissmkpenus.web.id`
-   - `NODE_ENV=production`
-   Klik **Save**.
-6. **Kompilasi dan kemas di komputer lokal:**
+2. **Clone repository dan install dependensi:**
+   ```bash
+   cd /var/www/rohkris
+   git clone https://github.com/Kevinnn911/Rohkris-Penus.git .
+   npm ci
+   ```
+3. **Konfigurasi environment produksi (`.env`):**
+   ```bash
+   cp .env.example .env
+   chmod 600 .env
+   ```
+   Isi nilai produksi pada `.env`:
+   - `NITRO_HOST=127.0.0.1` dan `NITRO_PORT=3000`
+   - `DATABASE_HOST=127.0.0.1`, `DATABASE_PORT=3306`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD`
+   - `NUXT_PUBLIC_SITE_URL=https://rohkrissmkpluspnb.biz.id`
+   - `ADMIN_SECRET_KEY=<hasil uuidgen>`
+   - `UPLOAD_DIR=/var/lib/rohkris/uploads`
+   - `FORM_UPLOAD_DIR=/var/lib/rohkris/form-uploads`
+   - `MAIL_FROM`, `MAIL_TRANSPORT`, dan `SMTP_*` (bila email konfirmasi dipakai)
+4. **Build produksi Nuxt 4:**
    ```bash
    npm run build
-   powershell scripts/pack-build.ps1
    ```
-   Skrip ini otomatis menyalin aset statis (`.next/static` dan `public`) ke `.next/standalone`, menormalisasi path ke format POSIX Linux, menyertakan `database/`, `scripts/buat-admin.mjs`, `package.json`, `.env.example`, serta `tmp/restart.txt`, mengecualikan seluruh berkas sensitif, dan menghasilkan arsip `rohkris-build.zip`.
-7. **Unggah dan ekstrak hanya di dalam folder `~/rohkris`:**
-   Lewat File Manager atau SCP, unggah `rohkris-build.zip` ke `/home/akunanda/rohkris`.
-   Di Terminal cPanel:
+   Hasil kompilasi siap dijalankan pada `.output/server/index.mjs`.
+5. **Siapkan database & buat akun super admin pertama:**
    ```bash
-   cd ~/rohkris
-   rm -rf .next
-   unzip -o rohkris-build.zip
-   touch tmp/restart.txt
-   ```
-8. Buat akun super admin di Terminal cPanel:
-   ```bash
-   source ~/nodevenv/rohkris/20/bin/activate && cd ~/rohkris
+   mysql -u root -p rohkris < database/schema.sql
    npm run admin:buat
    ```
-9. Kembali ke **Setup Node.js App**, lalu klik **Restart** pada baris aplikasi `rohkris`.
-10. **SSL**: buka *SSL/TLS Status*, centang hanya domain Rohkris Anda, lalu jalankan **AutoSSL**.
-11. **Akses Panel Admin**:
-    Buka URL gerbang admin khusus:
-    `https://rohkrissmkpenus.web.id/admin/login?key=<ADMIN_SECRET_KEY>`
-    (Ganti `<ADMIN_SECRET_KEY>` dengan nilai UUID yang disetel di environment variable).
-    Akses tanpa parameter `key` atau cookie gerbang otomatis disajikan halaman **404 Not Found**.
+6. **Jalankan aplikasi dengan PM2:**
+   ```bash
+   pm2 start ecosystem.config.cjs --env production
+   pm2 save
+   pm2 startup
+   ```
+   > **Catatan pemuatan `.env` di produksi:** `node .output/server/index.mjs`
+   > tidak otomatis membaca berkas `.env` tanpa flag `--env-file`.
+   > `ecosystem.config.cjs` sudah menyertakan `node_args: "--env-file-if-exists=.env"`
+   > untuk Node.js `>=20.19`. Bila menjalankan manual tanpa PM2, gunakan:
+   > ```bash
+   > node --env-file=.env .output/server/index.mjs
+   > ```
+7. **Konfigurasi Nginx Reverse Proxy:**
+   Buat berkas `/etc/nginx/sites-available/rohkris`:
+   ```nginx
+   server {
+       listen 80;
+       server_name rohkrissmkpluspnb.biz.id www.rohkrissmkpluspnb.biz.id;
 
-### Memperbarui website (Tanpa Mengganggu Website Lain)
+       client_max_body_size 10m;
 
-Bila ada pembaruan kode:
+       location / {
+           proxy_pass http://127.0.0.1:3000;
+           proxy_http_version 1.1;
+           proxy_set_header Host $host;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_set_header X-Forwarded-Host $host;
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection "upgrade";
+       }
+   }
+   ```
+   Aktifkan situs dan pasang sertifikat SSL Let's Encrypt:
+   ```bash
+   sudo ln -s /etc/nginx/sites-available/rohkris /etc/nginx/sites-enabled/
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d rohkrissmkpluspnb.biz.id -d www.rohkrissmkpluspnb.biz.id
+   ```
+   > Pastikan `client_max_body_size 10m;` terpasang di Nginx agar unggahan foto
+   > admin (maks. 5 MB) dan berkas formulir peserta (maks. 10 MB per kiriman)
+   > tidak ditolak dengan `413 Request Entity Too Large`, serta header
+   > `X-Forwarded-Proto` dan `X-Forwarded-Host` diteruskan agar redirect HTTPS
+   > dan gerbang admin bekerja akurat.
+8. **Akses Panel Admin:**
+   Buka URL gerbang admin khusus:
+   `https://rohkrissmkpluspnb.biz.id/admin/gate/<ADMIN_SECRET_KEY>`
+   (atau `https://rohkrissmkpluspnb.biz.id/admin/login?key=<ADMIN_SECRET_KEY>`).
+   Akses langsung ke `/admin` atau `/admin/login` tanpa cookie gerbang
+   otomatis disajikan halaman **404 Not Found**.
 
-1. **Bila pembaruan membawa berkas baru di `database/migrations/`**, jalankan berkas SQL migrasi tersebut terlebih dahulu di **phpMyAdmin** hanya pada database `akunanda_rohkris` → tab **Import**:
+### Memperbarui aplikasi di VPS
+
+1. **Bila pembaruan membawa berkas baru di `database/migrations/`**, jalankan
+   berkas SQL migrasi tersebut terlebih dahulu pada database `rohkris`:
    - `database/migrations/2026-10-formulir-internal.sql` (untuk fitur Formulir Internal)
    - `database/migrations/2026-11-e-tiket-qr.sql` (untuk fitur E-Tiket Digital & Pemindai QR)
    - `database/migrations/2026-11-whatsapp-formulir.sql` (untuk fitur Undangan Grup / Saluran WhatsApp fleksibel — juga memiliki auto-migrasi saat admin menyimpan pengaturan formulir)
    - `database/migrations/2026-11-kolektif-perwakilan.sql` (untuk fitur Mode Pendaftaran Perwakilan / Kolektif, daftar anggota `ticket_participants`, dan kupon multi-peserta — aplikasi juga menjalankan auto-migrasi idempoten saat fitur diakses)
-2. Di komputer lokal:
+   - `database/migrations/2026-11-desain-tiket.sql` (untuk pemilihan template desain E-Tiket seperti edisi Natal & Klasik)
+   - `database/migrations/2026-11-tiket-email-identik.sql` (untuk aset CID email & penyelarasan E-Tiket)
+2. **Tarik kode terbaru, install, build ulang, dan reload PM2:**
    ```bash
+   cd /var/www/rohkris
+   git pull origin main
+   npm ci
    npm run build
-   powershell scripts/pack-build.ps1
+   pm2 reload ecosystem.config.cjs --env production
    ```
-3. Unggah `rohkris-build.zip` ke `~/rohkris` di hosting.
-4. Di Terminal cPanel (hanya beroperasi di dalam `~/rohkris`):
-   ```bash
-   cd ~/rohkris
-   rm -rf .next
-   unzip -o rohkris-build.zip
-   touch tmp/restart.txt
-   ```
-5. Di cPanel **Setup Node.js App**, klik tombol **Restart** khusus pada aplikasi `rohkris`.
 
 ---
 
 ## 6. Menjalankan test
 
-### Unit test (tidak perlu database)
+### Unit test & Quality Gate (tidak perlu database)
 
 ```bash
 npm test
+npm run typecheck
+npm run lint
 ```
 
 Mencakup logika yang paling rawan salah:
@@ -250,16 +289,19 @@ Mencakup logika yang paling rawan salah:
   berkedok `.png` ditolak), dan penolakan path traversal.
 - **Tanggal WIB**: konversi UTC ↔ Asia/Jakarta, termasuk pergantian hari.
 - **Formulir internal & E-Tiket QR**: validasi definisi form, percabangan bagian,
-  tanda tangan kriptografi HMAC SHA-256 kode QR, dan resolusi data peserta.
+  tanda tangan kriptografi HMAC SHA-256 kode QR, rendering PNG 1800×1037, dan
+  resolusi data peserta.
+- **Kontrak API & Keamanan Nuxt**: verifikasi rute gerbang admin 404 fail-closed,
+  proteksi CSRF/Same-Origin, kontrak payload publik & admin, serta SSR shell.
 
 ### Uji manual sebelum rilis
 
 - [ ] Pengunjung anonim melihat event published, **tidak** melihat draft.
 - [ ] Detail event tanpa `registration_url` tidak menampilkan tombol daftar rusak.
-- [ ] Tombol daftar membuka URL tersimpan di tab baru.
+- [ ] Tombol daftar membuka URL tersimpan di tab baru atau menuju `/kegiatan/[slug]/daftar`.
 - [ ] `/admin` tanpa kunci gerbang menampilkan 404 Not Found.
 - [ ] Akun yang dinonaktifkan langsung kehilangan akses.
-- [ ] Unggah poster berhasil dan gambarnya tampil di halaman publik.
+- [ ] Unggah poster berhasil dan gambarnya tampil di halaman publik (`/uploads/...`).
 - [ ] Event draft → publish langsung tampil di publik tanpa rebuild.
 - [ ] Tampilan rapi pada lebar ponsel, tablet, dan desktop.
 
@@ -267,18 +309,14 @@ Mencakup logika yang paling rawan salah:
 
 ## 7. Backup
 
-Semua data sekarang ada di hosting Anda, jadi **backup menjadi tanggung jawab
-Anda**:
+Semua data ada di VPS Anda, jadi **backup rutin wajib dijadwalkan**:
 
-- **Database**: cPanel → *Backup* → *Download a MySQL Database Backup* (pilih `akunanda_rohkris`), atau
-  phpMyAdmin → *Export*. Lakukan rutin, misalnya mingguan.
-- **Foto unggahan**: kompres lalu unduh folder `UPLOAD_DIR`
-  (misalnya `rohkris-uploads`) lewat File Manager.
+- **Database**: jadwalkan `mysqldump --single-transaction rohkris > backup.sql`
+  secara berkala (misalnya harian via cron).
+- **Foto unggahan**: arsipkan folder `UPLOAD_DIR` (`/var/lib/rohkris/uploads`).
 - **Berkas peserta formulir internal**: folder `FORM_UPLOAD_DIR`
-  (misalnya `rohkris-form-uploads`). Berisi data pribadi siswa — simpan
+  (`/var/lib/rohkris/form-uploads`). Berisi data pribadi siswa — simpan
   cadangannya dengan aman dan hapus bila kegiatan sudah selesai.
-- Banyak hosting juga menyediakan backup otomatis (misalnya JetBackup).
-  Pastikan fitur itu aktif dan mencakup folder unggahan.
 
 ---
 
@@ -286,24 +324,26 @@ Anda**:
 
 | Variabel | Sifat | Wajib | Keterangan |
 |---|---|---|---|
-| `DATABASE_HOST` | **RAHASIA** | Ya | Biasanya `localhost` di cPanel |
+| `NITRO_HOST` | Server | Disarankan | Host bind Nitro (`127.0.0.1` di balik Nginx) |
+| `NITRO_PORT` | Server | Disarankan | Port server Nitro (bawaan `3000`) |
+| `DATABASE_HOST` | **RAHASIA** | Ya | Biasanya `127.0.0.1` |
 | `DATABASE_PORT` | Rahasia | Tidak | Default `3306` |
-| `DATABASE_NAME` | **RAHASIA** | Ya | Mis. `akunanda_rohkris` |
+| `DATABASE_NAME` | **RAHASIA** | Ya | Nama database MySQL, mis. `rohkris` |
 | `DATABASE_USER` | **RAHASIA** | Ya | User MySQL dengan hak SELECT/INSERT/UPDATE/DELETE |
 | `DATABASE_PASSWORD` | **RAHASIA** | Ya | Kata sandi user MySQL |
 | `DATABASE_URL` | **RAHASIA** | Tidak | Alternatif satu baris `mysql://user:pass@host:3306/db` |
-| `UPLOAD_DIR` | Server | Disarankan | Folder foto unggahan, di luar folder aplikasi |
-| `NEXT_PUBLIC_SITE_URL` | Publik | Disarankan | Domain produksi, untuk SEO & sitemap (dibaca saat build) |
+| `UPLOAD_DIR` | Server | Disarankan | Folder foto unggahan, di luar folder aplikasi (`/var/lib/rohkris/uploads`) |
+| `NUXT_PUBLIC_SITE_URL` | Publik | Disarankan | Domain produksi untuk SEO, Open Graph & sitemap (kompatibel mundur dengan `NEXT_PUBLIC_SITE_URL` dan `SITE_URL`) |
 | `NODE_ENV` | Server | Ya (produksi) | `production`, mengaktifkan cookie `Secure` |
 | `ADMIN_SECRET_KEY` | **RAHASIA** | Ya | Kunci gerbang panel admin; juga menandatangani token anti-spam formulir & HMAC QR E-Tiket |
 | `FORM_UPLOAD_DIR` | Server | Disarankan | Folder **privat** berkas unggahan peserta formulir internal. Harus di luar folder aplikasi dan **tidak boleh** berada di dalam `UPLOAD_DIR` (aplikasi menolak bekerja bila bertumpuk) |
 | `MAIL_FROM` | Server | Untuk email | Pengirim email konfirmasi, mis. `Rohkris <noreply@domainanda.sch.id>` |
-| `MAIL_TRANSPORT` | Server | Tidak | `smtp` (bawaan) atau `sendmail` (pakai `/usr/sbin/sendmail` hosting) |
+| `MAIL_TRANSPORT` | Server | Tidak | `smtp` (bawaan) atau `sendmail` (pakai `/usr/sbin/sendmail` Linux) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | Server | Untuk SMTP | Mis. `mail.domainanda.sch.id`, `465`, `true` |
-| `SMTP_USER` / `SMTP_PASS` | **RAHASIA** | Untuk SMTP | Akun email cPanel pengirim |
+| `SMTP_USER` / `SMTP_PASS` | **RAHASIA** | Untuk SMTP | Akun SMTP pengirim |
 
-**Variabel berawalan `NEXT_PUBLIC_` ikut terkirim ke browser.** Jangan pernah
-menaruh rahasia di sana, dan jangan commit `.env.local`.
+**Variabel berawalan `NUXT_PUBLIC_` ikut terkirim ke browser.** Jangan pernah
+menaruh rahasia di sana, dan jangan commit `.env` atau `.env.local`.
 
 ---
 
@@ -352,7 +392,6 @@ Catatan:
 - Kuota dijaga di database dengan penguncian baris, sehingga dua kiriman
   bersamaan tidak bisa melampaui kuota.
 - **Email konfirmasi** butuh `MAIL_FROM` + SMTP (atau `MAIL_TRANSPORT=sendmail`).
-  Banyak hosting memblokir SMTP keluar; coba `sendmail` bila SMTP gagal.
   Bila belum dikonfigurasi, opsi kirim salinan otomatis nonaktif.
 - Formulir tanpa login dilindungi kolom jebakan bot, token waktu, dan batas
   kiriman per jaringan. “Satu respons per email” mencegah pendaftaran ganda
@@ -399,38 +438,45 @@ serta penukaran kupon fasilitas (misalnya konsumsi, suvenir, photobooth).
 
 ```
 app/
-  (public)/                  Halaman publik + formulir pendaftaran peserta
-  (admin-auth)/admin/login   Halaman masuk — dilindungi kunci gerbang UUID
-  (admin-protected)/admin/   Panel admin — dilindungi requireAdmin()
-  admin/gate/[key]/          Route handler penyetel cookie gerbang admin
-  uploads/[...path]/         Menyajikan foto unggahan dari UPLOAD_DIR
-  sitemap.ts robots.ts not-found.tsx error.tsx
-components/
-  site/      Navbar, Footer, EventCard, KategoriFleksibel, Lightbox
-  formulir/  FormulirPublik, InputPertanyaan
-  tiket/     KartuETiket, AksiUnduhTiket (ekspor PNG Canvas & cetak PDF)
-  admin/     Form CRUD, PembangunFormulir, Respons, ManajemenTiket, PindaiTiket
-  ui/        Button, Badge, Icons, state kosong/galat/muat
-lib/
-  auth/      guard.ts, session.ts, password.ts, gate.ts, gate-crypto.ts
-  db/        index.ts (koneksi MySQL mysql2), types.ts
-  actions/   Server Actions (events, news, media, announcements, settings, formulir, scan)
-  data/      Query publik, admin, dan formulir
-  forms/     Skema, validasi jawaban, percabangan, CSV, penyimpanan berkas, email
-  tickets/   Pembuatan kode tiket, HMAC signature QR, generator QR, klaim presensi/kupon
-  email/     Pengirim surel Nodemailer (SMTP / sendmail + lampiran CID QR)
-  events/    Logika status pendaftaran
-  validation/ Skema Zod bersama client & server
+  assets/css/main.css        Token tema Pelita & utilitas Tailwind CSS v4
+  components/
+    site/                    Navbar, Footer, EventCard, KategoriFleksibel, Lightbox
+    formulir/                FormulirPublik, InputPertanyaan, LayarSelesai
+    tiket/                   KartuETiket, AksiUnduhTiket (ekspor PNG & cetak PDF)
+    admin/                   Form CRUD, PembangunFormulir, Respons, ManajemenTiket, PindaiTiket
+    ui/                      Button, Badge, Icon, state kosong/galat/muat
+  composables/               useFormBuilder, useTicketScanner
+  layouts/                   default.vue, blank.vue, admin.vue
+  middleware/                admin-auth.ts, admin-login-gate.ts
+  pages/
+    index.vue, kegiatan/, jadwal.vue, dokumentasi.vue, berita/, tentang.vue, kontak.vue, privasi.vue
+    tiket/[code].vue         Halaman E-Tiket digital publik
+    admin/                   Panel admin & manajemen kegiatan/formulir/tiket/scan
+server/
+  api/                       Endpoint REST JSON publik, auth, dan admin
+  middleware/                01.security-and-gate.ts (gerbang admin 404 & ?key= redirect)
+  plugins/                   security-headers.ts (CSP, X-Frame-Options, nosniff, dll.)
+  routes/                    robots.txt, sitemap.xml, /uploads/[...path], /tiket/[code]/png, /admin/gate/[key]
+  utils/
+    auth/                    guard.ts, session.ts, password.ts, gate.ts, gate-crypto.ts, csrf.ts
+    db/                      index.ts (koneksi MySQL mysql2), ensure-collective-schema.ts
+    data/                    Query publik, admin, dan formulir
+    forms/                   Validasi kiriman, CSV, penyimpanan berkas, email, rate-limit
+    tickets/                 Kode tiket, HMAC QR, generator QR, renderer PNG 1800x1037, klaim check-in
+    email/                   Pengirim surel Nodemailer (SMTP / sendmail + lampiran CID QR)
+shared/
+  types/                     Tipe DB, UI, Admin, Formulir, Tiket bersama client & server
+  utils/                     Validasi Zod, tanggal WIB, status pendaftaran, form builder & ticket helpers
 database/
-  schema.sql             Skema lengkap MySQL (siap import untuk instalasi baru)
-  seed-demo.sql          Data DEMO berlabel
-  migrations/            Skrip SQL migrasi bertahap untuk database yang sudah berjalan
+  schema.sql                 Skema lengkap MySQL (siap import untuk instalasi baru)
+  seed-demo.sql              Data DEMO berlabel
+  migrations/                Skrip SQL migrasi bertahap untuk database yang sudah berjalan
 scripts/
-  buat-admin.mjs         CLI pembuat/pengatur ulang super admin
-  pack-build.ps1         Skrip pengemas bundel produksi mandiri (rohkris-build.zip)
+  buat-admin.mjs             CLI pembuat/pengatur ulang super admin
 tests/
-  unit/                  Vitest — pengujian logika inti, keamanan, formulir, dan tiket
-proxy.ts                 Gerbang rute admin & header no-store
+  unit/                      Vitest — pengujian logika inti, keamanan, kontrak API, & renderer tiket
+ecosystem.config.cjs         Konfigurasi PM2 produksi untuk `.output/server/index.mjs`
+nuxt.config.ts               Konfigurasi Nuxt 4, Nitro `node-server`, SWR route rules, & Tailwind v4
 ```
 
 ---
@@ -439,32 +485,37 @@ proxy.ts                 Gerbang rute admin & header no-store
 
 Keamanan panel bertumpu pada **tiga lapis**, bukan pada URL yang sulit ditebak:
 
-1. **Gerbang kunci rahasia UUID (`ADMIN_SECRET_KEY`).** Pengunjung atau bot yang
+1. **Gerbang kunci rahasia UUID (`ADMIN_SECRET_KEY`).** Nitro server middleware
+   (`server/middleware/01.security-and-gate.ts`) dan route middleware
+   (`app/middleware/admin-login-gate.ts`) memastikan pengunjung atau bot yang
    mengakses `/admin` atau `/admin/login` tanpa kunci gerbang langsung menerima
-   respons **404 Not Found**.
-2. **Gerbang sesi server (`requireAdmin()`).** `app/(admin-protected)/admin/layout.tsx`
-   memverifikasi token sesi dari cookie HttpOnly terhadap tabel `admin_sessions`
-   dan mencocokkannya dengan baris aktif di `admin_users`.
-3. **Pemeriksaan ulang di setiap Server Action.** Tidak ada aksi mutasi yang
-   menumpang pada proteksi layout, karena Server Action dapat dipanggil langsung.
+   respons **404 Not Found** (`Cache-Control: private, no-store, max-age=0`).
+2. **Gerbang sesi server (`requireAdminSession()` / `requireAdminForApi()`).**
+   Memverifikasi token sesi dari cookie `HttpOnly` terhadap tabel
+   `admin_sessions` dan mencocokkannya dengan baris aktif di `admin_users`.
+3. **Pemeriksaan ulang + proteksi CSRF di setiap endpoint API mutasi.**
+   Seluruh `server/api/admin/**` memanggil `assertSameOrigin(event)` dan
+   `requireAdminForApi(event)` secara eksplisit.
 
 Hal lain yang diterapkan:
 
-- Halaman login berada di route group terpisah agar pengguna yang belum masuk
-  tidak terjebak loop pengalihan.
+- Halaman login memakai layout terpisah (`blank`) dan middleware
+  `admin-login-gate` agar pengguna yang belum masuk tidak terjebak loop
+  pengalihan.
 - Markdown dari admin disanitasi memakai *allowlist* pada AST
   (`rehype-sanitize`) sebelum dirender; HTML mentah tidak pernah dipercaya.
 - Kode QR E-Tiket ditandatangani secara kriptografis dengan HMAC SHA-256
   (`timingSafeEqual`) dan divalidasi per ID kegiatan agar tidak bisa dipalsukan
   atau dipakai lintas kegiatan.
-- URL pendaftaran dan dokumen wajib `https://`, divalidasi di form, di Server
-  Action, dan oleh `CHECK` constraint database.
+- URL pendaftaran dan dokumen wajib `https://`, divalidasi di form, API server,
+  dan oleh `CHECK` constraint database.
 - Tautan eksternal memakai `target="_blank"` dengan `rel="noopener noreferrer"`.
 - Unggahan dibatasi jenis MIME dan ukuran (5 MB), diverifikasi magic bytes-nya,
   dan nama berkas dinormalkan agar bebas path traversal.
 - Trigger database mencegah super admin terakhir dinonaktifkan atau dihapus.
 - Panel admin diberi `noindex` dan dikecualikan dari `robots.txt` serta sitemap.
-- Header keamanan dasar diatur di `next.config.ts`.
+- Header keamanan dasar dan CSP dikelola oleh `server/plugins/security-headers.ts`
+  serta aturan `routeRules` di `nuxt.config.ts`.
 
 ---
 
@@ -480,7 +531,7 @@ sesudah rilis:
 | **Tautan media sosial** | Panel admin → **Pengaturan → Media Sosial** |
 | **Foto dokumentasi kegiatan** | Panel admin → **Dokumentasi**. Pastikan izin penggunaan foto siswa sudah sesuai kebijakan sekolah. |
 | **Keterangan/alamat sekolah** | Panel admin → **Pengaturan → Identitas Situs** |
-| **Domain produksi** | Isi `NEXT_PUBLIC_SITE_URL` saat deployment |
+| **Domain produksi** | Isi `NUXT_PUBLIC_SITE_URL` saat deployment |
 | **Data kegiatan sebenarnya** | Hapus data `[DEMO]`, lalu isi lewat panel admin |
 
 Selain itu, perlu keputusan dari pihak sekolah mengenai:
@@ -488,4 +539,3 @@ Selain itu, perlu keputusan dari pihak sekolah mengenai:
 - Siapa yang menjadi **super admin** pertama.
 - Kebijakan persetujuan penggunaan foto siswa di halaman dokumentasi.
 - Apakah halaman **Kebijakan Privasi** perlu ditinjau pihak sekolah sebelum rilis.
-

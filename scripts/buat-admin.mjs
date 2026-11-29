@@ -11,7 +11,7 @@
  * ditampilkan di layar). Kata sandi TIDAK pernah diterima lewat argumen
  * agar tidak tersimpan di riwayat terminal.
  *
- * Format hash harus sama dengan lib/auth/password.ts.
+ * Format hash harus sama dengan server/utils/auth/password.ts.
  */
 
 import { randomBytes, randomUUID, scrypt } from "node:crypto";
@@ -19,7 +19,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { stdin, stdout } from "node:process";
 
 const mysqlModule = await import("mysql2/promise").catch(
-  () => import("../.next/standalone/node_modules/mysql2/promise.js"),
+  () => import("../.output/server/node_modules/mysql2/promise.js"),
 );
 const mysql = mysqlModule.default ?? mysqlModule;
 
@@ -179,7 +179,7 @@ const koneksi = await mysql.createConnection({
   timezone: "+00:00",
 });
 try {
-  // Simpan waktu dalam UTC, sama seperti aplikasi (lib/db/index.ts).
+  // Simpan waktu dalam UTC, sama seperti aplikasi (server/utils/db/index.ts).
   await koneksi.query("SET time_zone = '+00:00'");
   const hash = await hashPassword(sandi);
   const [ada] = await koneksi.query("SELECT id FROM admin_users WHERE email = ?", [email]);

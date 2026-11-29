@@ -201,8 +201,6 @@ export async function getActiveAnnouncements(): Promise<AnnouncementRow[]> {
   );
 }
 
-export type { SiteSettings } from "#shared/types/db";
-
 /** Pengaturan situs sebagai objek key -> value. */
 export async function getSiteSettings(): Promise<SiteSettings> {
   const rows = await daftarSaja<{ key: string; value: string | null }>(

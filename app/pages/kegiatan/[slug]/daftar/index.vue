@@ -108,11 +108,9 @@ async function submitForm(fd: FormData): Promise<PublicFormSubmitResult> {
         class="mx-auto mb-6 max-w-2xl text-sm text-navy-600"
       >
         Pendaftaran ditutup
-        {{ " " }}
-        <span class="font-medium text-navy-950">
-          {{ formatTanggal(formData.event.registration_close_at) }}
-        </span>
-        .
+        <span class="font-medium text-navy-950">{{
+          formatTanggal(formData.event.registration_close_at)
+        }}</span>.
       </p>
 
       <FormulirFormulirPublik

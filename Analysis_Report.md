@@ -1002,3 +1002,34 @@
   3. Memperbarui pengujian `tests/unit/ticket-designs.test.ts` serta memverifikasi kelulusan Vitest, `npm run typecheck`, dan `npm run lint` tanpa galat.
 * **Impact:**
   - Bagian bawah panel utama E-Tiket Natal kini tampak jauh lebih bersih, lega, dan selaras tanpa teks tanggung di dekat ornamen Poinsettia kiri bawah.
+
+
+## [DONE] Migrasi Penuh Next.js 16 ke Nuxt 4 (Vue 3 + Nitro `node-server` + Tailwind CSS v4) & Pengemasan Produksi VPS
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Migrasi menyeluruh aplikasi **Rohkris Pelita Nusantara** dari Next.js 16 (React) ke **Nuxt 4 (`~4.4.5`, Vue 3 `^3.5.33`, Nitro `node-server`, TypeScript Strict, Tailwind CSS v4)** beserta pengemasan deployment VPS mandiri (`.output/server/index.mjs`, PM2 `ecosystem.config.cjs`, Nginx reverse proxy) dan pembersihan artefak warisan cPanel/Next.js.
+* **Technical Implementation:**
+  1. **Arsitektur Nuxt 4, Shared Utilities, & Nitro Server (`nuxt.config.ts`, `shared/`, `server/`):**
+     - Mengonfigurasi preset Nitro `node-server`, `@nuxt/fonts` (Poppins), `@nuxt/eslint`, dan `@tailwindcss/vite` dengan tema Pelita (`app/assets/css/main.css`).
+     - Memindahkan skema validasi Zod, logika formulir internal, percabangan, status pendaftaran, tanggal WIB, dan utilitas E-Tiket/Code-128 ke `#shared/*` agar terbagi bersih antara server Nitro dan antarmuka Vue 3.
+     - Membangun seluruh REST API endpoint di `server/api/` (publik, autentikasi admin, CRUD kegiatan/berita/galeri/pengumuman/pengaturan, pembangun formulir, manajemen respons/berkas/CSV, dan check-in/klaim kupon E-Tiket) serta rute khusus di `server/routes/` (`robots.txt`, `sitemap.xml`, `/uploads/[...path]`, `/tiket/[code]/png`, `/admin/gate/[key]`, `/admin/desain-tiket/preview`).
+     - Mengimplementasikan keamanan 3 lapis: Nitro server middleware `01.security-and-gate.ts` + `app/middleware/admin-login-gate.ts` (gerbang UUID fail-closed **404 Not Found** beserta `Cache-Control: private, no-store, max-age=0`), sesi database `admin_sessions` (`HttpOnly`, `SameSite=Lax`), proteksi CSRF `assertSameOrigin(event)` di setiap API mutasi, serta header keamanan/CSP pada `server/plugins/security-headers.ts`.
+  2. **Migrasi Penuh Antarmuka Vue 3 (`app/pages/`, `app/components/`, `app/layouts/`, `app/composables/`):**
+     - Memporting 1:1 seluruh halaman publik (`/`, `/kegiatan`, `/kegiatan/[slug]`, `/kegiatan/[slug]/daftar`, `/kegiatan/[slug]/daftar/ubah/[token]`, `/jadwal`, `/dokumentasi`, `/berita`, `/berita/[slug]`, `/tentang`, `/kontak`, `/privasi`, `/tiket/[code]`) termasuk `KategoriFleksibel.vue`, `Lightbox.vue`, Schema.org JSON-LD, dan `KartuETiket.vue` + ekspor PNG/PDF.
+     - Memporting 1:1 seluruh panel admin (`/admin`, `/admin/login`, `/admin/kegiatan/**`, `/admin/berita/**`, `/admin/galeri/**`, `/admin/pengumuman/**`, `/admin/desain-tiket`, `/admin/pengaturan`, `/admin/akses`) termasuk `PembangunFormulir.vue`, `RingkasanRespons.vue`, `ResponsIndividu.vue`, `ManajemenTiket.vue`, dan `PindaiTiket.vue` (kamera QR + Barcode 1D, unggah gambar, dan USB scanner).
+     - Mempertahankan perender server PNG E-Tiket `1800x1037` (`renderTicketPng`, desain Natal `v16` + Klasik) dan lampiran email CID Nodemailer 100% identik.
+  3. **Pembersihan Artefak Warisan, Optimasi Nitro, & Pengemasan VPS (`ecosystem.config.cjs`, `.env.example`, `README.md`, `scripts/buat-admin.mjs`):**
+     - Menghapus skrip cPanel warisan (`scripts/pack-build.ps1`), memperbarui jalur fallback `mysql2/promise` pada `scripts/buat-admin.mjs` ke `.output/server/node_modules/mysql2/promise.js`, dan menyelaraskan alias `@` di `vitest.config.ts` ke `./app`.
+     - Menghilangkan seluruh peringatan *Nitro duplicate auto-import* pada `server/utils/tickets/data.ts` dan `server/utils/data/public.ts`, menambahkan penjaga fail-closed `getAdminSecretKey()` di `server/api/public/tickets/[code].get.ts`, pengecekan `event.registration_mode !== "internal"` pada `updatePublicFormResponse`, normalisasi kelas `cn()` di `Icon.vue`, tata letak `</span>.` pada halaman daftar, serta key berbasis `route.params.id` pada wrapper `app/pages/admin/kegiatan/[id].vue`.
+     - Mengganti aturan `swr: 300` pada rute akar `"/"` di `nuxt.config.ts` menjadi header `Cache-Control` eksplisit (`public, max-age=0, s-maxage=300, stale-while-revalidate=300`) untuk menghindari bug `unstorage` `Invalid key: "/"` pada Nitro runtime payload cache saat SSR produksi di rute `/`.
+     - Menyediakan konfigurasi PM2 `ecosystem.config.cjs` (`node_args: "--env-file-if-exists=.env"`, `NITRO_HOST=127.0.0.1`, `NITRO_PORT=3000`) serta panduan deployment VPS (Node 20+, MySQL 8, `npm ci && npm run build`, PM2, dan Nginx `client_max_body_size 10m;`).
+  4. **Verifikasi Otomatis & Pengujian Live Produksi Terhadap MySQL Lokal:**
+     - Audit sumber: `0` referensi `next/` atau `react` di kode aplikasi/konfigurasi; audit ASCII pada 276 berkas sumber (`.ts`, `.vue`, `.js`, `.cjs`, `.mjs`, `.css`) menghasilkan `0` pelanggaran.
+     - `npm test`: **14 test files, 188/188 unit test lulus 100%**.
+     - `npm run typecheck`: `0` error TypeScript dan `0` peringatan duplikat auto-import Nitro.
+     - `npm run lint`: `0` error, `0` warning ESLint.
+     - `npm run build`: kompilasi produksi Nitro `node-server` menghasilkan `.output/server/index.mjs` (`exit code 0`).
+     - Pengujian HTTP end-to-end langsung pada `node --env-file=.env.local .output/server/index.mjs` (`127.0.0.1:3001` terhubung ke MySQL lokal `127.0.0.1:3306`): seluruh 8 rute publik SSR + `/robots.txt` + `/sitemap.xml` mengembalikan `HTTP 200`, seluruh rute `/admin*` tanpa cookie mengembalikan `HTTP 404` (`Cache-Control: private, no-store, max-age=0`, tanpa `x-powered-by`), dan alur `/admin/gate/<ADMIN_SECRET_KEY>` (`302`) -> `/admin/login` (`HTTP 200`) terverifikasi sukses.
+* **Impact:**
+  - Aplikasi Rohkris Pelita Nusantara kini berjalan 100% di atas Nuxt 4 sebagai server Node.js mandiri siap-VPS dengan performa SSR optimal, keamanan gerbang admin dan E-Tiket terjaga penuh, serta bebas ketergantungan Next.js/React maupun cPanel.
+

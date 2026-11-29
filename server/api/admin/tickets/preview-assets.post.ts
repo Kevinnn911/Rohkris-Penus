@@ -5,8 +5,8 @@ import { createError, defineEventHandler } from "h3";
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
 import { requireAdminForApi } from "~~/server/utils/auth/guard";
 import { parseJsonOrFormBody, readBodyString } from "~~/server/utils/http";
-import { buildPublicTicketPngUrl } from "~~/server/utils/tickets/data";
 import { generateQrDataUrl } from "~~/server/utils/tickets/qr";
+import { buildPublicTicketPngUrl } from "~~/server/utils/tickets/ticket-code";
 
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event);

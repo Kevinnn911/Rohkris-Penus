@@ -67,7 +67,11 @@ export default defineNuxtConfig({
       },
     },
     routeRules: {
-      "/": { swr: 300 },
+      "/": {
+        headers: {
+          "cache-control": "public, max-age=0, s-maxage=300, stale-while-revalidate=300",
+        },
+      },
       "/berita": { swr: 300 },
       "/jadwal": { swr: 300 },
       "/dokumentasi": { swr: 300 },

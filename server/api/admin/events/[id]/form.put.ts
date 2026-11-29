@@ -17,7 +17,7 @@ import { parseJsonOrFormBody } from "~~/server/utils/http";
 import {
   syncCollectiveTicketsForEventInTx,
   syncEventTicketBenefitsInTx,
-} from "~~/server/utils/tickets/data";
+} from "~~/server/utils/tickets/sync";
 
 export type SimpanFormulirResult =
   | { ok: true; message: string; revision: number; version: number }

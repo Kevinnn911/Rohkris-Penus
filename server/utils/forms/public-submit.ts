@@ -37,18 +37,21 @@ import {
   verifyFormToken,
 } from "~~/server/utils/forms/token";
 import {
-  buildPublicTicketPngUrl,
   getTicketsByResponseId,
   issueTicketInTx,
   issueTicketsForSubmissionInTx,
+} from "~~/server/utils/tickets/data";
+import { buildTicketEmailAssets, type EmailCidAttachment } from "~~/server/utils/tickets/email-assets";
+import { generateQrDataUrl } from "~~/server/utils/tickets/qr";
+import {
+  MAX_ATTENDEE_NAME_LENGTH,
+  buildPublicTicketPngUrl,
+  buildPublicTicketUrl,
   parseBenefitsConfig,
   resolveAttendeeEmail,
   resolveAttendeeOrg,
   resolveAttendeePhone,
-} from "~~/server/utils/tickets/data";
-import { buildTicketEmailAssets, type EmailCidAttachment } from "~~/server/utils/tickets/email-assets";
-import { generateQrDataUrl } from "~~/server/utils/tickets/qr";
-import { buildPublicTicketUrl, MAX_ATTENDEE_NAME_LENGTH } from "~~/server/utils/tickets/ticket-code";
+} from "~~/server/utils/tickets/ticket-code";
 
 export type TicketPayloadParticipant = {
   name: string;
@@ -691,7 +694,7 @@ export async function updatePublicFormResponse(
     ? await queryOne<EventRow>("SELECT * FROM events WHERE id = ? AND status = 'published'", [form.event_id])
     : null;
   const definition = form ? readDefinition(form.definition) : null;
-  if (!form || !event || !definition || !form.allow_edit) {
+  if (!form || !event || event.registration_mode !== "internal" || !definition || !form.allow_edit) {
     return { ok: false, message: "Jawaban untuk formulir ini tidak dapat diubah." };
   }
   if (!canEditResponse({ ...event, form: summaryFromRow(form) })) {

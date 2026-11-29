@@ -23,11 +23,13 @@ import { buildConfirmationEmail } from "~~/server/utils/forms/email-template";
 import {
   getTicketById,
   getTicketsByResponseId,
+} from "~~/server/utils/tickets/data";
+import { buildTicketEmailAssets } from "~~/server/utils/tickets/email-assets";
+import {
   resolveAttendeeEmail,
   resolveAttendeeOrg,
   resolveAttendeePhone,
-} from "~~/server/utils/tickets/data";
-import { buildTicketEmailAssets } from "~~/server/utils/tickets/email-assets";
+} from "~~/server/utils/tickets/ticket-code";
 
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event);

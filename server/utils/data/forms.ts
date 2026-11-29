@@ -16,7 +16,7 @@ import { query, queryOne } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
 import { getAdminSecretKey, isDatabaseConfigured } from "~~/server/utils/env";
 import { EDIT_TOKEN_PATTERN, deriveFormSecret, hashEditToken, signFormToken } from "~~/server/utils/forms/token";
-import { parseBenefitsConfig } from "~~/server/utils/tickets/data";
+import { parseBenefitsConfig } from "~~/server/utils/tickets/ticket-code";
 
 /**
  * Query formulir internal.
