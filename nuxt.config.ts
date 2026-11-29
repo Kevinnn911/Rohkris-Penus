@@ -1,6 +1,14 @@
 // File: nuxt.config.ts
 
+import { createRequire } from "node:module";
+import path from "node:path";
+
 import tailwindcss from "@tailwindcss/vite";
+
+const require = createRequire(import.meta.url);
+const nitroServerEntry = require.resolve("@nuxt/nitro-server");
+const nitroRequire = createRequire(nitroServerEntry);
+const nitroH3Dir = path.dirname(nitroRequire.resolve("h3/package.json"));
 
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
@@ -20,12 +28,21 @@ export default defineNuxtConfig({
   },
   nitro: {
     preset: "node-server",
+    alias: {
+      h3: nitroH3Dir,
+    },
     externals: {
       external: ["mysql2", "nodemailer"],
+      inline: ["opentype.js"],
     },
     typescript: {
       tsConfig: {
         include: ["../types/**/*.d.ts"],
+        compilerOptions: {
+          paths: {
+            h3: [nitroH3Dir],
+          },
+        },
       },
     },
     routeRules: {

@@ -5,7 +5,63 @@ import path from "node:path";
 
 import { UPLOAD_PATH_PATTERN } from "#shared/utils/validation";
 import { query } from "~~/server/utils/db";
-import { getUploadDir } from "~~/server/utils/env";
+import { getFormUploadDir, getUploadDir } from "~~/server/utils/env";
+
+function decodeSegmentSafe(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Memvalidasi dan menyelesaikan path berkas unggahan publik di dalam `uploadDir`.
+ * Menolak segmen kosong, `.`, `..`, backslash, dotfile (`.env`), traversal ter-encode,
+ * maupun jalur yang menembus ke `FORM_UPLOAD_DIR`.
+ */
+export function resolveSafeUploadTarget(uploadDir: string, segments: string[]): string | null {
+  if (!segments.length) return null;
+
+  const decodedSegments: string[] = [];
+  for (const rawSegment of segments) {
+    if (!rawSegment) return null;
+    const decoded = rawSegment.includes("%") ? decodeSegmentSafe(rawSegment) : rawSegment;
+    if (decoded === null || !decoded) return null;
+
+    if (
+      rawSegment === "." ||
+      rawSegment === ".." ||
+      rawSegment.includes("\\") ||
+      rawSegment.includes("/") ||
+      rawSegment.includes("\0") ||
+      rawSegment.startsWith(".") ||
+      decoded === "." ||
+      decoded === ".." ||
+      decoded.includes("\\") ||
+      decoded.includes("/") ||
+      decoded.includes("\0") ||
+      decoded.startsWith(".")
+    ) {
+      return null;
+    }
+
+    decodedSegments.push(decoded);
+  }
+
+  const root = path.resolve(uploadDir);
+  const target = path.resolve(root, ...decodedSegments);
+  if (!target.startsWith(root + path.sep)) {
+    return null;
+  }
+
+  const formRoot = path.resolve(getFormUploadDir());
+  if (target === formRoot || target.startsWith(formRoot + path.sep)) {
+    return null;
+  }
+
+  return target;
+}
 
 /**
  * Menghapus berkas unggahan lokal yang sudah tidak dipakai lagi.
@@ -34,9 +90,8 @@ export async function hapusBerkasJikaTakTerpakai(
       );
       if (Number(rujukan[0]?.n ?? 0) > 0) continue;
 
-      const root = path.resolve(getUploadDir());
-      const target = path.resolve(root, ...url.replace(/^\/uploads\//, "").split("/"));
-      if (!target.startsWith(root + path.sep)) continue;
+      const target = resolveSafeUploadTarget(getUploadDir(), url.replace(/^\/uploads\//, "").split("/"));
+      if (!target) continue;
 
       await unlink(target);
     } catch (error) {
