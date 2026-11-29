@@ -426,3 +426,13 @@
   1. Mengganti sumber byte acak menjadi `randomBytes(6)` dengan pengindeksan langsung `bytes[i]! % chars.length` terhadap alfabet 32 simbol non-ambigu (`23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, bebas bias modulo karena $256 \bmod 32 = 0$).
   2. Menambahkan pengujian otomatis 200 kode tiket berturut-turut di `tests/unit/ticket-designs.test.ts` untuk memverifikasi ketiadaan kolisi serta memastikan akhiran 2 karakter terakhir tidak lagi menduplikasi 2 karakter pertama.
 * **Target Deadline:** Selesai (29 November 2026)
+
+
+## [P1] Perbaikan Galat ESM Loader `protocol 'c:'` pada `nuxt dev` di Windows
+
+* **Location:** `nuxt.config.ts` (`nitro.alias.h3` dan `nitro.externals.inline`)
+* **Severity:** High (Memblokir pengembangan lokal `nuxt dev` pada sistem operasi Windows)
+* **Status:** Fixed
+* **Root Cause:** Alias `nitro.alias.h3` sebelumnya diarahkan ke direktori paket `nitroH3Dir` (`C:/.../node_modules/@nuxt/nitro-server/node_modules/h3`) alih-alih berkas *entry* ESM `dist/index.mjs`, sehingga pada mode `nuxt dev` (`.nuxt/dev/index.mjs`) Rollup menuliskan path drive Windows mentah tanpa skema `file://` yang ditolak ESM loader Node.js (`Received protocol 'c:'`).
+* **Solution:** Mengarahkan `nitro.alias.h3` ke `nitroH3Entry` (`path.join(nitroH3Dir, "dist/index.mjs").replace(/\\/g, "/")`) dan memasukkannya ke `nitro.externals.inline` (`["opentype.js", nitroH3Entry]`), sambil mempertahankan `paths: { h3: [nitroH3Dir] }` untuk resolusi tipe TypeScript.
+* **Target Deadline:** Selesai (2026-11-30)

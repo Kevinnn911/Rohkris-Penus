@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const nitroServerEntry = require.resolve("@nuxt/nitro-server");
 const nitroRequire = createRequire(nitroServerEntry);
 const nitroH3Dir = path.dirname(nitroRequire.resolve("h3/package.json"));
+const nitroH3Entry = path.join(nitroH3Dir, "dist/index.mjs").replace(/\\/g, "/");
 const nuxtErrorHandler = path
   .join(path.dirname(nitroServerEntry), "runtime/handlers/error")
   .replace(/\\/g, "/");
@@ -50,11 +51,11 @@ export default defineNuxtConfig({
     preset: "node-server",
     errorHandler: [nuxtErrorHandler, "~~/server/error"],
     alias: {
-      h3: nitroH3Dir,
+      h3: nitroH3Entry,
     },
     externals: {
       external: ["mysql2", "nodemailer"],
-      inline: ["opentype.js"],
+      inline: ["opentype.js", nitroH3Entry],
     },
     typescript: {
       tsConfig: {
