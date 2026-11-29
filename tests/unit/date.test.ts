@@ -6,7 +6,7 @@ import {
   formatTanggalSingkat,
   fromDatetimeLocalValue,
   toDatetimeLocalValue,
-} from "@/lib/format/date";
+} from "#shared/utils/date";
 
 describe("format tanggal Indonesia (WIB)", () => {
   // 2026-12-20T13:00Z = 20 Des 2026 pukul 20.00 WIB
@@ -34,7 +34,7 @@ describe("format tanggal Indonesia (WIB)", () => {
   });
 });
 
-describe("konversi datetime-local (WIB) ↔ ISO UTC", () => {
+describe("konversi datetime-local (WIB) <-> ISO UTC", () => {
   it("menampilkan timestamp UTC sebagai waktu WIB untuk input form", () => {
     expect(toDatetimeLocalValue("2026-12-20T13:00:00.000Z")).toBe("2026-12-20T20:00");
   });

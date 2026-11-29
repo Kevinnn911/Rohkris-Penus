@@ -11,7 +11,7 @@ import {
   isPastEvent,
   isValidRegistrationUrl,
   type EventRegistrationInput,
-} from "@/lib/events/status";
+} from "#shared/utils/status";
 
 const NOW = new Date("2026-06-15T10:00:00.000Z");
 

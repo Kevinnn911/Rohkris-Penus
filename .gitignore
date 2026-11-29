@@ -1,12 +1,14 @@
 # Dependencies
 node_modules/
 
-# Next.js
-.next/
-out/
-next-env.d.ts
+# Nuxt 4
+.nuxt/
+.output/
+.nitro/
+.data/
+.cache/
 
-# Environment — JANGAN pernah commit kredensial
+# Environment - JANGAN pernah commit kredensial
 .env
 .env.local
 .env*.local
@@ -14,7 +16,6 @@ kredensial_hosting.txt
 
 # Build & cache
 *.tsbuildinfo
-.turbo/
 *.zip
 *.tar.gz
 

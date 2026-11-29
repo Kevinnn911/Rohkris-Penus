@@ -1,33 +1,34 @@
 // File: tests/unit/ticket-designs.test.ts
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import jpeg from "jpeg-js";
 import jsQR from "jsqr";
 import { describe, expect, it } from "vitest";
 
-import { formSettingsSchema } from "@/lib/forms/definition-schema";
-import { decodeCode128FromRgba } from "@/lib/tickets/code128";
+import { formSettingsSchema } from "#shared/utils/forms/definition-schema";
+import { decodeCode128FromRgba } from "#shared/utils/tickets/code128";
 import {
   DEFAULT_TICKET_DESIGN,
   TICKET_DESIGNS,
   getTicketDesignMeta,
   isValidTicketDesignId,
   normalizeTicketDesign,
-} from "@/lib/tickets/designs";
-import { decodePngToRgba, encodeRgbaToPng } from "@/lib/tickets/png";
-import { buildQrPayload } from "@/lib/tickets/qr";
-import { renderTicketPng } from "@/lib/tickets/render-ticket-png";
-import { decodeTicketFromImageData } from "@/lib/tickets/scanner-client";
+} from "#shared/utils/tickets/designs";
+import { decodeTicketFromImageData } from "#shared/utils/tickets/scanner-client";
+import { extractTicketDateParts, generateBarcodeBars } from "#shared/utils/tickets/visual";
+import { eventFormSchema } from "#shared/utils/validation";
+import { resolvePublicAssetPath } from "~~/server/utils/tickets/canvas2d";
+import { decodePngToRgba, encodeRgbaToPng } from "~~/server/utils/tickets/png";
+import { buildQrPayload } from "~~/server/utils/tickets/qr";
+import { renderTicketPng } from "~~/server/utils/tickets/render-ticket-png";
 import {
   buildPublicTicketPngUrl,
   generateTicketCode,
   parseScannedTicketCode,
   verifyScannedQrSignature,
-} from "@/lib/tickets/ticket-code";
-import { extractTicketDateParts, generateBarcodeBars } from "@/lib/tickets/visual";
-import { eventFormSchema } from "@/lib/validation/schemas";
+} from "~~/server/utils/tickets/ticket-code";
 
 function cropRgba(
   src: Uint8Array,
@@ -445,4 +446,14 @@ describe("Registri & Perender Multi-Desain E-Tiket", () => {
       writeFileSync(path.join(outDir, "classic-single-preview.png"), classicPng);
     }
   }, 20_000);
+
+  it("menyelesaikan path aset publik tiket & font ke berkas yang dapat dibaca di disk", () => {
+    const bgPath = resolvePublicAssetPath(["tickets", "etiket-natal-bg.jpg"]);
+    expect(existsSync(bgPath)).toBe(true);
+    expect(readFileSync(bgPath).byteLength).toBeGreaterThan(1000);
+
+    const fontPath = resolvePublicAssetPath(["fonts", "ticket", "Allison-Regular.ttf"]);
+    expect(existsSync(fontPath)).toBe(true);
+    expect(readFileSync(fontPath).byteLength).toBeGreaterThan(1000);
+  });
 });

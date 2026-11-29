@@ -8,9 +8,9 @@ import {
   sanitizeTargets,
   type BuilderAction,
   type BuilderState,
-} from "@/lib/forms/builder-reducer";
-import { parseDefinition } from "@/lib/forms/definition-schema";
-import type { FormDefinition, Question } from "@/lib/forms/types";
+} from "#shared/utils/forms/builder-reducer";
+import { parseDefinition } from "#shared/utils/forms/definition-schema";
+import type { FormDefinition, Question } from "#shared/types/forms";
 
 function idUrut() {
   let n = 0;

@@ -2,21 +2,21 @@
 
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_FORM_SETTINGS, formSettingsSchema } from "@/lib/forms/definition-schema";
-import type { FormDefinition } from "@/lib/forms/types";
+import { DEFAULT_FORM_SETTINGS, formSettingsSchema } from "#shared/utils/forms/definition-schema";
+import type { FormDefinition } from "#shared/types/forms";
 import {
   CODE128_QUIET_MODULES,
-   type Code128Segment,
+  type Code128Segment,
   decodeCode128FromRgba,
   encodeCode128B,
-} from "@/lib/tickets/code128";
-import { encodeRgbaToPng, renderBarcode1dPng, renderPopArtStripPng } from "@/lib/tickets/png";
-import { buildQrPayload, generateQrDataUrl, generateQrSvg } from "@/lib/tickets/qr";
-import { decodeTicketFromImageData } from "@/lib/tickets/scanner-client";
+} from "#shared/utils/tickets/code128";
+import { encodeRgbaToPng, renderBarcode1dPng, renderPopArtStripPng } from "~~/server/utils/tickets/png";
+import { buildQrPayload, generateQrDataUrl, generateQrSvg } from "~~/server/utils/tickets/qr";
+import { decodeTicketFromImageData } from "#shared/utils/tickets/scanner-client";
 import {
   syncCollectiveTicketsForEventInTx,
   syncEventTicketBenefitsInTx,
-} from "@/lib/tickets/sync";
+} from "~~/server/utils/tickets/sync";
 import {
   MAX_ATTENDEE_NAME_LENGTH,
   MAX_BENEFIT_KEY_LENGTH,
@@ -33,12 +33,12 @@ import {
   verifyResponseGroupSignature,
   verifyScannedQrSignature,
   verifyTicketSignature,
-} from "@/lib/tickets/ticket-code";
+} from "~~/server/utils/tickets/ticket-code";
 import {
   extractTicketDateParts,
   generateBarcodeBars,
   slugifyBenefitKey,
-} from "@/lib/tickets/visual";
+} from "#shared/utils/tickets/visual";
 
 /**
  * Helper uji untuk menggambar deretan segmen Code-128B ke buffer RGBA.

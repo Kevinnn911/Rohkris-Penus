@@ -5,7 +5,7 @@ import {
   safeFileName,
   slugify,
   validateUploadFile,
-} from "@/lib/validation/schemas";
+} from "#shared/utils/validation";
 
 function validEvent() {
   return {

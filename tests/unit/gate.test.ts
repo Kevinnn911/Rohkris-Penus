@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { GATE_COOKIE_NAME, hashGateKey, isGateKeyValid } from "@/lib/auth/gate-crypto";
-import { getAdminSecretKey } from "@/lib/env";
+import { GATE_COOKIE_NAME, hashGateKey, isGateKeyValid } from "~~/server/utils/auth/gate-crypto";
+import { getAdminSecretKey } from "~~/server/utils/env";
 
 describe("gerbang rahasia panel admin (gate protection)", () => {
   it("nama cookie gerbang terdefinisi dan konsisten", () => {

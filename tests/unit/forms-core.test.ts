@@ -2,40 +2,40 @@
 
 import { describe, expect, it } from "vitest";
 
-import { computePath } from "@/lib/forms/branching";
+import { computePath } from "#shared/utils/forms/branching";
 import {
   parseLegacyParticipantList,
   resolveSubmissionParticipants,
   toWhatsappChatUrl,
   validateCollectivePayload,
-} from "@/lib/forms/collective";
-import { CSV_BOM, buildCsv, csvCell, formatWaktuCsv } from "@/lib/forms/csv";
+} from "#shared/utils/forms/collective";
+import { CSV_BOM, buildCsv, csvCell, formatWaktuCsv } from "~~/server/utils/forms/csv";
 import {
   DEFAULT_FORM_SETTINGS,
   countQuestions,
   formSettingsSchema,
   parseDefinition,
   unreachableSections,
-} from "@/lib/forms/definition-schema";
-import { answerToText } from "@/lib/forms/display";
-import { buildConfirmationEmail, escapeHtml } from "@/lib/forms/email-template";
-import { detectFileType, sanitizeOriginalName } from "@/lib/forms/files";
-import { FORM_ID_PATTERN, newFormId } from "@/lib/forms/ids";
-import { summarize } from "@/lib/forms/summary";
+} from "#shared/utils/forms/definition-schema";
+import { answerToText } from "#shared/utils/forms/display";
+import { buildConfirmationEmail, escapeHtml } from "~~/server/utils/forms/email-template";
+import { detectFileType, sanitizeOriginalName } from "~~/server/utils/forms/files";
+import { FORM_ID_PATTERN, newFormId } from "#shared/utils/forms/ids";
+import { summarize } from "#shared/utils/forms/summary";
 import {
   EDIT_TOKEN_PATTERN,
   hashEditToken,
   newEditToken,
   signFormToken,
   verifyFormToken,
-} from "@/lib/forms/token";
-import type { FormDefinition, Question } from "@/lib/forms/types";
-import { validateSection, validateSubmission } from "@/lib/forms/validate-answers";
+} from "~~/server/utils/forms/token";
+import type { FormDefinition, Question } from "#shared/types/forms";
+import { validateSection, validateSubmission } from "#shared/utils/forms/validate-answers";
 import {
   detectWhatsappInviteKind,
   isValidWhatsappInviteUrl,
   resolveWhatsappInvite,
-} from "@/lib/forms/whatsapp";
+} from "#shared/utils/forms/whatsapp";
 
 /** Formulir uji: bagian 1 bercabang -> bagian 2 (siswa) atau bagian 3 (guru), lalu kirim. */
 function contoh(): FormDefinition {

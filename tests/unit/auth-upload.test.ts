@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { DUMMY_HASH, hashPassword, verifyPassword } from "@/lib/auth/password";
+import { DUMMY_HASH, hashPassword, verifyPassword } from "~~/server/utils/auth/password";
 import {
   UPLOAD_PATH_PATTERN,
   detectImageType,
   eventFormSchema,
   mediaFormSchema,
-} from "@/lib/validation/schemas";
+} from "#shared/utils/validation";
 
 describe("hash kata sandi", () => {
   it("memverifikasi kata sandi yang benar dan menolak yang salah", async () => {

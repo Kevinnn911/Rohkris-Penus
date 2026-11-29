@@ -1,25 +1,23 @@
 // File: tests/unit/ticket-render.test.ts
 
-import jsQR from "jsqr";
 import jpeg from "jpeg-js";
-import { describe, expect, it, vi } from "vitest";
+import jsQR from "jsqr";
+import { describe, expect, it } from "vitest";
 
-vi.mock("server-only", () => ({}));
-
-import { buildConfirmationEmail } from "@/lib/forms/email-template";
-import type { FormDefinition } from "@/lib/forms/types";
-import { decodeCode128FromRgba } from "@/lib/tickets/code128";
-import { buildTicketEmailAssets } from "@/lib/tickets/email-assets";
-import { decodePngToRgba, encodeRgbaToPng } from "@/lib/tickets/png";
-import { buildQrPayload } from "@/lib/tickets/qr";
-import { renderTicketPng } from "@/lib/tickets/render-ticket-png";
+import type { FormDefinition } from "#shared/types/forms";
+import { decodeCode128FromRgba } from "#shared/utils/tickets/code128";
+import { buildConfirmationEmail } from "~~/server/utils/forms/email-template";
+import { buildTicketEmailAssets } from "~~/server/utils/tickets/email-assets";
+import { decodePngToRgba, encodeRgbaToPng } from "~~/server/utils/tickets/png";
+import { buildQrPayload } from "~~/server/utils/tickets/qr";
+import { renderTicketPng } from "~~/server/utils/tickets/render-ticket-png";
 import {
   buildPublicTicketPngUrl,
   parseScannedTicketCode,
   resolveAttendeeEmail,
   signTicketCode,
   verifyScannedQrSignature,
-} from "@/lib/tickets/ticket-code";
+} from "~~/server/utils/tickets/ticket-code";
 
 function cropRgba(
   src: Uint8Array,

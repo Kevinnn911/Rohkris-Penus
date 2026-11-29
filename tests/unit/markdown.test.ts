@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { markdownToPlainText, renderMarkdown } from "@/lib/markdown";
+import { markdownToPlainText, renderMarkdown } from "~~/server/utils/markdown";
 
-describe("renderMarkdown — sanitasi", () => {
+describe("renderMarkdown - sanitasi", () => {
   it("membuang tag <script>", async () => {
     const html = await renderMarkdown('Halo\n\n<script>alert("xss")</script>\n');
     expect(html).not.toContain("<script");
@@ -58,7 +58,7 @@ describe("markdownToPlainText", () => {
   it("memotong sesuai panjang maksimal", () => {
     const hasil = markdownToPlainText("a".repeat(300), 50);
     expect(hasil.length).toBeLessThanOrEqual(50);
-    expect(hasil.endsWith("…")).toBe(true);
+    expect(hasil.endsWith("\u2026")).toBe(true);
   });
 
   it("aman untuk input kosong", () => {
