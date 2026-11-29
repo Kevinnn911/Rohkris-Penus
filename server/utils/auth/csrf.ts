@@ -100,6 +100,22 @@ export function assertSameOrigin(event: H3Event): void {
 
 export type AdminGateDecision = "allow" | "redirect_gate" | "not_found";
 
+/**
+ * Menentukan apakah path harus diberi header `Cache-Control: private, no-store, max-age=0`
+ * (case-insensitive agar konsisten dengan routing Vue Router).
+ */
+export function isNoStorePath(pathname: string): boolean {
+  const path = pathname.replace(/\/+/g, "/").toLowerCase();
+  return (
+    path === "/admin" ||
+    path.startsWith("/admin/") ||
+    path === "/api/admin" ||
+    path.startsWith("/api/admin/") ||
+    path === "/api/auth" ||
+    path.startsWith("/api/auth/")
+  );
+}
+
 /** Keputusan akses halaman admin fail-closed yang dapat diuji secara murni. */
 export function shouldBlockAdminPageRequest(input: {
   pathname: string;
@@ -107,7 +123,7 @@ export function shouldBlockAdminPageRequest(input: {
   hasGate: boolean;
   hasValidKeyQuery: boolean;
 }): AdminGateDecision {
-  const path = input.pathname.replace(/\/+/g, "/");
+  const path = input.pathname.replace(/\/+/g, "/").toLowerCase();
   const isAdminPath = path === "/admin" || path.startsWith("/admin/");
   if (!isAdminPath) return "allow";
 

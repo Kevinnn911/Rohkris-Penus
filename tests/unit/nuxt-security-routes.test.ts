@@ -11,6 +11,7 @@ import {
   SECURITY_HEADERS,
   assertSameOrigin,
   getPublicOrigin,
+  isNoStorePath,
   shouldBlockAdminPageRequest,
 } from "~~/server/utils/auth/csrf";
 import {
@@ -206,6 +207,30 @@ describe("shouldBlockAdminPageRequest fail-closed admin gate", () => {
         hasValidKeyQuery: false,
       }),
     ).toBe("not_found");
+
+    expect(
+      shouldBlockAdminPageRequest({
+        pathname: "/Admin",
+        hasSession: false,
+        hasGate: false,
+        hasValidKeyQuery: false,
+      }),
+    ).toBe("not_found");
+
+    expect(
+      shouldBlockAdminPageRequest({
+        pathname: "/ADMIN/login",
+        hasSession: false,
+        hasGate: false,
+        hasValidKeyQuery: false,
+      }),
+    ).toBe("not_found");
+
+    expect(isNoStorePath("/Admin")).toBe(true);
+    expect(isNoStorePath("/ADMIN/login")).toBe(true);
+    expect(isNoStorePath("/API/Admin/events")).toBe(true);
+    expect(isNoStorePath("/api/auth/me")).toBe(true);
+    expect(isNoStorePath("/kegiatan")).toBe(false);
   });
 
   it("returns redirect_gate when ?key=... is present on /admin", () => {

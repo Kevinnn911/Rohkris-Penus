@@ -12,21 +12,11 @@ import {
 import {
   SECURITY_HEADERS,
   getPublicOrigin,
+  isNoStorePath,
   shouldBlockAdminPageRequest,
 } from "~~/server/utils/auth/csrf";
 import { hasAdminGateAccess } from "~~/server/utils/auth/gate";
 import { getAdminContext } from "~~/server/utils/auth/guard";
-
-function isNoStorePath(pathname: string): boolean {
-  return (
-    pathname === "/admin" ||
-    pathname.startsWith("/admin/") ||
-    pathname === "/api/admin" ||
-    pathname.startsWith("/api/admin/") ||
-    pathname === "/api/auth" ||
-    pathname.startsWith("/api/auth/")
-  );
-}
 
 export default defineEventHandler(async (event) => {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
@@ -36,8 +26,9 @@ export default defineEventHandler(async (event) => {
 
   const url = getRequestURL(event);
   const pathname = url.pathname.replace(/\/+/g, "/");
+  const lowerPathname = pathname.toLowerCase();
   const errorTargetPath =
-    pathname === "/__nuxt_error"
+    lowerPathname === "/__nuxt_error"
       ? (url.searchParams.get("url") ?? "").split("?")[0]?.replace(/\/+/g, "/") ?? ""
       : "";
 
@@ -46,9 +37,9 @@ export default defineEventHandler(async (event) => {
   }
 
   const isAdminPath =
-    (pathname === "/admin" || pathname.startsWith("/admin/")) &&
-    pathname !== "/admin/gate" &&
-    !pathname.startsWith("/admin/gate/");
+    (lowerPathname === "/admin" || lowerPathname.startsWith("/admin/")) &&
+    lowerPathname !== "/admin/gate" &&
+    !lowerPathname.startsWith("/admin/gate/");
 
   if (!isAdminPath) {
     return;

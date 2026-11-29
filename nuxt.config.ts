@@ -9,6 +9,9 @@ const require = createRequire(import.meta.url);
 const nitroServerEntry = require.resolve("@nuxt/nitro-server");
 const nitroRequire = createRequire(nitroServerEntry);
 const nitroH3Dir = path.dirname(nitroRequire.resolve("h3/package.json"));
+const nuxtErrorHandler = path
+  .join(path.dirname(nitroServerEntry), "runtime/handlers/error")
+  .replace(/\\/g, "/");
 
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
@@ -28,6 +31,7 @@ export default defineNuxtConfig({
   },
   nitro: {
     preset: "node-server",
+    errorHandler: [nuxtErrorHandler, "~~/server/error"],
     alias: {
       h3: nitroH3Dir,
     },
@@ -54,7 +58,22 @@ export default defineNuxtConfig({
       "/tentang": { swr: 600 },
       "/privasi": { swr: 3600 },
       "/sitemap.xml": { swr: 3600 },
+      "/admin": {
+        headers: {
+          "cache-control": "private, no-store, max-age=0",
+        },
+      },
       "/admin/**": {
+        headers: {
+          "cache-control": "private, no-store, max-age=0",
+        },
+      },
+      "/api/admin/**": {
+        headers: {
+          "cache-control": "private, no-store, max-age=0",
+        },
+      },
+      "/api/auth/**": {
         headers: {
           "cache-control": "private, no-store, max-age=0",
         },
