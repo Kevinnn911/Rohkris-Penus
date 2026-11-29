@@ -17,6 +17,14 @@ function isUsableHost(value: string | undefined): value is string {
   return Boolean(value && !value.includes("0.0.0.0") && !/[/\\?#@\s]/.test(value));
 }
 
+function getSafeSiteHost(): string {
+  try {
+    return new URL(getSiteUrl()).host;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Mengembalikan origin publik permintaan saat ini dengan menghormati header reverse proxy
  * (`x-forwarded-host`, `x-forwarded-proto`), mengabaikan bind address `0.0.0.0`,
@@ -32,7 +40,10 @@ export function getPublicOrigin(event: H3Event): string {
       : "";
 
   const url = getRequestURL(event);
-  const forwardedProto = getRequestHeader(event, "x-forwarded-proto")?.split(",")[0]?.trim();
+  const forwardedProto = getRequestHeader(event, "x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
   const proto =
     forwardedProto === "https" || forwardedProto === "http"
       ? forwardedProto
@@ -87,10 +98,10 @@ export function assertSameOrigin(event: H3Event): void {
   } else if (!forwardedHost && !hostHeader && isUsableHost(requestUrl.host)) {
     expectedHost = requestUrl.host;
   } else {
-    expectedHost = new URL(getSiteUrl()).host;
+    expectedHost = getSafeSiteHost();
   }
 
-  if (parsedOrigin.host.toLowerCase() !== expectedHost.toLowerCase()) {
+  if (!expectedHost || parsedOrigin.host.toLowerCase() !== expectedHost.toLowerCase()) {
     throw createError({
       statusCode: 403,
       statusMessage: "Permintaan lintas origin ditolak",

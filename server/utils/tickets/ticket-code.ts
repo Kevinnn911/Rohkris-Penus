@@ -60,6 +60,7 @@ export function verifyTicketSignature(
   ticketCode: string,
   providedSignature: string | null | undefined,
 ): boolean {
+  if (!getAdminSecretKey()) return false;
   const cleanCode = ticketCode.trim().toUpperCase();
   const cleanSig = (providedSignature ?? "").trim().toLowerCase();
   if (!cleanCode || !cleanSig) return false;
@@ -89,6 +90,7 @@ export function verifyResponseGroupSignature(
   responseId: string,
   providedSignature: string | null | undefined,
 ): boolean {
+  if (!getAdminSecretKey()) return false;
   const cleanId = responseId.trim();
   const cleanSig = (providedSignature ?? "").trim().toLowerCase();
   if (!cleanId || !cleanSig) return false;
@@ -147,6 +149,7 @@ export function buildPublicTicketPngUrl(
  * Jika input berformat payload QR tetapi signature hilang atau tidak cocok, mengembalikan false.
  */
 export function verifyScannedQrSignature(scannedText: string): boolean {
+  if (!getAdminSecretKey()) return false;
   const trimmed = scannedText.trim();
   if (!trimmed) return false;
 

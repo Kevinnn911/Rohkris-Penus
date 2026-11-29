@@ -9,7 +9,7 @@ describe("gerbang rahasia panel admin (gate protection)", () => {
   });
 
   it("menghasilkan hash SHA-256 yang deterministik dan valid", () => {
-    const key = "db20a436-c20d-4b5e-8543-57f8dd50277c";
+    const key = "00000000-0000-4000-8000-000000000001";
     const hash1 = hashGateKey(key);
     const hash2 = hashGateKey(key);
 

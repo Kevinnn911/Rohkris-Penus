@@ -2,7 +2,7 @@
 
 import jpeg from "jpeg-js";
 import jsQR from "jsqr";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { FormDefinition } from "#shared/types/forms";
 import { decodeCode128FromRgba } from "#shared/utils/tickets/code128";
@@ -35,6 +35,26 @@ function cropRgba(
   }
   return out;
 }
+
+const TEST_ADMIN_SECRET = "test-ticket-hmac-secret-0000-000000000001";
+let previousAdminSecret: string | undefined;
+
+beforeAll(() => {
+  previousAdminSecret = process.env.ADMIN_SECRET_KEY;
+  process.env.ADMIN_SECRET_KEY = TEST_ADMIN_SECRET;
+});
+
+beforeEach(() => {
+  process.env.ADMIN_SECRET_KEY = TEST_ADMIN_SECRET;
+});
+
+afterAll(() => {
+  if (previousAdminSecret === undefined) {
+    delete process.env.ADMIN_SECRET_KEY;
+  } else {
+    process.env.ADMIN_SECRET_KEY = previousAdminSecret;
+  }
+});
 
 describe("PNG Decoder & Ticket URL / Email Helpers", () => {
   it("mendekode kembali berkas PNG RGBA secara presisi piksel demi piksel", () => {

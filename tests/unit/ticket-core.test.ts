@@ -1,6 +1,8 @@
 // File: tests/unit/ticket-core.test.ts
 
-import { describe, expect, it } from "vitest";
+import { createHmac } from "node:crypto";
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { DEFAULT_FORM_SETTINGS, formSettingsSchema } from "#shared/utils/forms/definition-schema";
 import type { FormDefinition } from "#shared/types/forms";
@@ -101,6 +103,26 @@ function rotateRgba90Clockwise(src: {
   return { data: out, width: dstW, height: dstH };
 }
 
+const TEST_ADMIN_SECRET = "test-ticket-hmac-secret-0000-000000000001";
+let previousAdminSecret: string | undefined;
+
+beforeAll(() => {
+  previousAdminSecret = process.env.ADMIN_SECRET_KEY;
+  process.env.ADMIN_SECRET_KEY = TEST_ADMIN_SECRET;
+});
+
+beforeEach(() => {
+  process.env.ADMIN_SECRET_KEY = TEST_ADMIN_SECRET;
+});
+
+afterAll(() => {
+  if (previousAdminSecret === undefined) {
+    delete process.env.ADMIN_SECRET_KEY;
+  } else {
+    process.env.ADMIN_SECRET_KEY = previousAdminSecret;
+  }
+});
+
 describe("Ticket Code & Security", () => {
   it("menghasilkan kode tiket dengan format ROH-<SLUG>-<6_CHARS>", () => {
     const code = generateTicketCode("ibadah-natal");
@@ -161,6 +183,35 @@ describe("Ticket Code & Security", () => {
     expect(verifyScannedQrSignature(code)).toBe(true);
     expect(verifyScannedQrSignature(`https://rohkrissmkpluspnb.biz.id/tiket/${code}?sig=${validSig}`)).toBe(true);
     expect(verifyScannedQrSignature("")).toBe(false);
+  });
+
+  it("menolak verifikasi HMAC tiket, token grup, dan QR secara fail-closed saat ADMIN_SECRET_KEY kosong atau tidak disetel", () => {
+    const code = "ROH-NATAL-7X9B2C";
+    const emptyKeyTicketSig = createHmac("sha256", "")
+      .update(code)
+      .digest("hex")
+      .slice(0, 16);
+    const emptyKeyGroupSig = createHmac("sha256", "")
+      .update("GROUP:resp-123")
+      .digest("hex")
+      .slice(0, 16);
+    const emptyKeyQrPayload = `ROHKRIS:TICKET:${code}:${emptyKeyTicketSig}`;
+
+    try {
+      delete process.env.ADMIN_SECRET_KEY;
+      expect(verifyTicketSignature(code, emptyKeyTicketSig)).toBe(false);
+      expect(verifyResponseGroupSignature("resp-123", emptyKeyGroupSig)).toBe(false);
+      expect(verifyScannedQrSignature(emptyKeyQrPayload)).toBe(false);
+      expect(verifyScannedQrSignature(code)).toBe(false);
+
+      process.env.ADMIN_SECRET_KEY = "   ";
+      expect(verifyTicketSignature(code, emptyKeyTicketSig)).toBe(false);
+      expect(verifyResponseGroupSignature("resp-123", emptyKeyGroupSig)).toBe(false);
+      expect(verifyScannedQrSignature(emptyKeyQrPayload)).toBe(false);
+      expect(verifyScannedQrSignature(code)).toBe(false);
+    } finally {
+      process.env.ADMIN_SECRET_KEY = TEST_ADMIN_SECRET;
+    }
   });
 
   it("mengurai kode dari berbagai format scanner (QR, Barcode 1D, URL publik)", () => {

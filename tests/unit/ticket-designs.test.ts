@@ -5,7 +5,7 @@ import path from "node:path";
 
 import jpeg from "jpeg-js";
 import jsQR from "jsqr";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { formSettingsSchema } from "#shared/utils/forms/definition-schema";
 import { decodeCode128FromRgba } from "#shared/utils/tickets/code128";
@@ -93,6 +93,26 @@ function downscaleRgbaArea(
 
   return { data: out, width: dstW, height: dstH };
 }
+
+const TEST_ADMIN_SECRET = "test-ticket-hmac-secret-0000-000000000001";
+let previousAdminSecret: string | undefined;
+
+beforeAll(() => {
+  previousAdminSecret = process.env.ADMIN_SECRET_KEY;
+  process.env.ADMIN_SECRET_KEY = TEST_ADMIN_SECRET;
+});
+
+beforeEach(() => {
+  process.env.ADMIN_SECRET_KEY = TEST_ADMIN_SECRET;
+});
+
+afterAll(() => {
+  if (previousAdminSecret === undefined) {
+    delete process.env.ADMIN_SECRET_KEY;
+  } else {
+    process.env.ADMIN_SECRET_KEY = previousAdminSecret;
+  }
+});
 
 describe("Registri & Perender Multi-Desain E-Tiket", () => {
   it("memvalidasi dan menormalisasi ID desain tiket dengan benar", () => {

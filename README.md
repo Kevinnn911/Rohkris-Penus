@@ -67,8 +67,8 @@ Perintah yang tersedia:
 |---|---|
 | `npm run dev` | Menjalankan server pengembangan Nuxt 4 (port `3001`) |
 | `npm run build` | Build produksi Nitro `node-server` (menghasilkan `.output/server/index.mjs`) |
-| `npm start` | Menjalankan hasil build produksi (`node .output/server/index.mjs`) |
-| `npm run preview` | Alias menjalankan hasil build produksi (`.output/server/index.mjs`) |
+| `npm start` | Menjalankan hasil build produksi (`node --env-file-if-exists=.env --env-file-if-exists=.env.local .output/server/index.mjs`) |
+| `npm run preview` | Alias menjalankan hasil build produksi dengan pemuatan otomatis `.env` & `.env.local` |
 | `npm run admin:buat` | Membuat super admin / mengatur ulang kata sandi admin |
 | `npm run lint` | Memeriksa gaya kode (`eslint .`) |
 | `npm run typecheck` | Memeriksa tipe TypeScript & Nuxt (`nuxt typecheck`) |
@@ -201,11 +201,13 @@ Nginx reverse proxy dengan HTTPS.
    pm2 startup
    ```
    > **Catatan pemuatan `.env` di produksi:** `node .output/server/index.mjs`
-   > tidak otomatis membaca berkas `.env` tanpa flag `--env-file`.
-   > `ecosystem.config.cjs` sudah menyertakan `node_args: "--env-file-if-exists=.env"`
-   > untuk Node.js `>=20.19`. Bila menjalankan manual tanpa PM2, gunakan:
+   > tanpa flag tidak otomatis membaca berkas `.env` maupun `.env.local`.
+   > `ecosystem.config.cjs`, `npm start`, dan `npm run preview` sudah menyertakan
+   > `--env-file-if-exists=.env --env-file-if-exists=.env.local` untuk Node.js `>=20.19`
+   > (dan `ecosystem.config.cjs` menyetel `NODE_ENV=production` pada `env` bawaan maupun
+   > `env_production`). Bila menjalankan manual tanpa PM2 atau skrip npm, gunakan:
    > ```bash
-   > node --env-file=.env .output/server/index.mjs
+   > node --env-file-if-exists=.env --env-file-if-exists=.env.local .output/server/index.mjs
    > ```
 7. **Konfigurasi Nginx Reverse Proxy:**
    Buat berkas `/etc/nginx/sites-available/rohkris`:
@@ -476,7 +478,7 @@ scripts/
 tests/
   unit/                      Vitest — pengujian logika inti, keamanan, kontrak API, & renderer tiket
 ecosystem.config.cjs         Konfigurasi PM2 produksi untuk `.output/server/index.mjs`
-nuxt.config.ts               Konfigurasi Nuxt 4, Nitro `node-server`, SWR route rules, & Tailwind v4
+nuxt.config.ts               Konfigurasi Nuxt 4, Nitro `node-server`, routeRules, & Tailwind v4
 ```
 
 ---

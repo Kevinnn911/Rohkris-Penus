@@ -8,7 +8,7 @@ import type { EventRow } from "#shared/types/db";
 definePageMeta({
   layout: "admin",
   middleware: ["admin-auth"],
-  key: (route) => route.fullPath,
+  key: (route) => String(route.params.id),
 });
 
 const props = defineProps<{

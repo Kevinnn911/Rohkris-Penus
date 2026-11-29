@@ -16,7 +16,7 @@ import { formatRentangKegiatan, formatTanggal } from "#shared/utils/date";
 import { getFormByEventId, readDefinition } from "~~/server/utils/data/forms";
 import { queryOne } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
-import { isDatabaseConfigured } from "~~/server/utils/env";
+import { getAdminSecretKey, isDatabaseConfigured } from "~~/server/utils/env";
 import { getTicketByCode } from "~~/server/utils/tickets/data";
 import { renderTicketPng } from "~~/server/utils/tickets/render-ticket-png";
 import {
@@ -44,7 +44,7 @@ export default defineEventHandler(async (event) => {
   const sig = typeof queryParams.sig === "string" ? queryParams.sig : "";
   const download = queryParams.download === "1";
 
-  if (!verifyTicketSignature(code, sig) || !isDatabaseConfigured()) {
+  if (!getAdminSecretKey() || !verifyTicketSignature(code, sig) || !isDatabaseConfigured()) {
     return sendNotFound(event);
   }
 

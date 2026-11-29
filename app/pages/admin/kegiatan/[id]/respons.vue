@@ -12,7 +12,7 @@ import { cn } from "#shared/utils/cn";
 definePageMeta({
   layout: "admin",
   middleware: ["admin-auth"],
-  key: (route) => route.fullPath,
+  key: (route) => String(route.params.id),
 });
 
 const emit = defineEmits<{

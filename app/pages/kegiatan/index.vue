@@ -56,7 +56,7 @@ const statusAktif = computed(() =>
 );
 
 const { data } = await useAsyncData<PublicEventsResponse>(
-  "public-events",
+  () => `public-events-${kategoriAktif.value}-${statusAktif.value}`,
   () =>
     $fetch<PublicEventsResponse>("/api/public/events", {
       query: {

@@ -76,16 +76,26 @@ describe("CSRF & origin helpers", () => {
     });
   });
 
-  it("getPublicOrigin respects x-forwarded-proto and x-forwarded-host", () => {
+  it("getPublicOrigin respects x-forwarded-proto (case-insensitive) and x-forwarded-host", () => {
     const event = createTestEvent("http://0.0.0.0:3000/admin", {
       headers: {
         host: "0.0.0.0:3000",
         "x-forwarded-host": "rohkris.smk.sch.id",
-        "x-forwarded-proto": "https",
+        "x-forwarded-proto": "HTTPS",
       },
     });
 
     expect(getPublicOrigin(event)).toBe("https://rohkris.smk.sch.id");
+
+    const mixedHttpEvent = createTestEvent("https://0.0.0.0:3000/admin", {
+      headers: {
+        host: "0.0.0.0:3000",
+        "x-forwarded-host": "rohkris.smk.sch.id",
+        "x-forwarded-proto": "Http",
+      },
+    });
+
+    expect(getPublicOrigin(mixedHttpEvent)).toBe("http://rohkris.smk.sch.id");
   });
 
   it("getPublicOrigin uses host header when valid and ignores 0.0.0.0", () => {
@@ -177,6 +187,33 @@ describe("CSRF & origin helpers", () => {
       },
     });
     expect(() => assertSameOrigin(nullOriginPost)).toThrow();
+
+    const prevSiteUrl = process.env.NUXT_PUBLIC_SITE_URL;
+    try {
+      process.env.NUXT_PUBLIC_SITE_URL = "not-a-valid-url";
+      const malformedSiteUrlEvent = createTestEvent("http://0.0.0.0:3000/api/auth/login", {
+        method: "POST",
+        headers: {
+          host: "0.0.0.0:3000",
+          origin: "https://rohkris.id",
+        },
+      });
+      let malformedCaught: { statusCode?: number; statusMessage?: string } | null = null;
+      try {
+        assertSameOrigin(malformedSiteUrlEvent);
+      } catch (err) {
+        malformedCaught = err as { statusCode?: number; statusMessage?: string };
+      }
+      expect(malformedCaught).not.toBeNull();
+      expect(malformedCaught?.statusCode).toBe(403);
+      expect(malformedCaught?.statusMessage).toBe("Permintaan lintas origin ditolak");
+    } finally {
+      if (prevSiteUrl === undefined) {
+        delete process.env.NUXT_PUBLIC_SITE_URL;
+      } else {
+        process.env.NUXT_PUBLIC_SITE_URL = prevSiteUrl;
+      }
+    }
   });
 });
 
@@ -297,7 +334,7 @@ describe("H3 admin gate cookie helpers", () => {
   it("validates, sets, and clears gate cookie via H3Event", () => {
     const prevKey = process.env.ADMIN_SECRET_KEY;
     try {
-      const secret = "db20a436-c20d-4b5e-8543-57f8dd50277c";
+      const secret = "00000000-0000-4000-8000-000000000001";
       process.env.ADMIN_SECRET_KEY = secret;
 
       const setEvent = createTestEvent("/admin/gate/test");
@@ -380,7 +417,7 @@ describe("GET /api/auth/me ?key= verification", () => {
   it("returns hasValidKeyParam=false when ?key= is missing or invalid and true when valid", async () => {
     const prevKey = process.env.ADMIN_SECRET_KEY;
     try {
-      const secret = "db20a436-c20d-4b5e-8543-57f8dd50277c";
+      const secret = "00000000-0000-4000-8000-000000000001";
       process.env.ADMIN_SECRET_KEY = secret;
 
       const noKeyRes = await meHandler(createTestEvent("/api/auth/me"));

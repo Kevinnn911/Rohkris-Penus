@@ -69,16 +69,44 @@ export default defineNuxtConfig({
     routeRules: {
       "/": {
         headers: {
-          "cache-control": "public, max-age=0, s-maxage=300, stale-while-revalidate=300",
+          "cache-control": "no-cache",
         },
       },
-      "/berita": { swr: 300 },
-      "/jadwal": { swr: 300 },
-      "/dokumentasi": { swr: 300 },
-      "/kontak": { swr: 600 },
-      "/tentang": { swr: 600 },
-      "/privasi": { swr: 3600 },
-      "/sitemap.xml": { swr: 3600 },
+      "/berita": {
+        headers: {
+          "cache-control": "no-cache",
+        },
+      },
+      "/jadwal": {
+        headers: {
+          "cache-control": "no-cache",
+        },
+      },
+      "/dokumentasi": {
+        headers: {
+          "cache-control": "no-cache",
+        },
+      },
+      "/kontak": {
+        headers: {
+          "cache-control": "no-cache",
+        },
+      },
+      "/tentang": {
+        headers: {
+          "cache-control": "no-cache",
+        },
+      },
+      "/privasi": {
+        headers: {
+          "cache-control": "no-cache",
+        },
+      },
+      "/sitemap.xml": {
+        headers: {
+          "cache-control": "no-cache",
+        },
+      },
       "/admin": {
         headers: {
           "cache-control": "private, no-store, max-age=0",

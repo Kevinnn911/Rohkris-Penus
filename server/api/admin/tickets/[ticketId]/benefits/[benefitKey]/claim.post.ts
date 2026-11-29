@@ -4,12 +4,14 @@ import { defineEventHandler, getRouterParam } from "h3";
 
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
 import { requireAdminForApi } from "~~/server/utils/auth/guard";
+import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
 import { parseJsonOrFormBody } from "~~/server/utils/http";
 import { claimBenefit } from "~~/server/utils/tickets/data";
 
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event);
   const auth = await requireAdminForApi(event);
+  await ensureExtendedFormTicketSchema();
 
   const ticketId = getRouterParam(event, "ticketId") ?? "";
   const rawKey = getRouterParam(event, "benefitKey") ?? "";
