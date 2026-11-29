@@ -1,0 +1,131 @@
+<!-- File: app/pages/kegiatan/[slug]/daftar/index.vue -->
+<script setup lang="ts">
+import { computed } from "vue";
+
+import type { PublicFormResponse, PublicFormSubmitResult } from "#shared/types/formulir-publik";
+
+definePageMeta({
+  key: (route) => route.fullPath,
+});
+
+const route = useRoute();
+const slug = computed(() => String(route.params.slug ?? ""));
+
+const { data, error } = await useAsyncData<PublicFormResponse>(
+  () => `public-form-${slug.value}`,
+  () => $fetch<PublicFormResponse>(`/api/public/forms/${encodeURIComponent(slug.value)}`),
+  {
+    watch: [slug],
+  },
+);
+
+if (error.value || !data.value) {
+  throw createError({
+    statusCode: 404,
+    statusMessage: "Kegiatan tidak ditemukan",
+    fatal: true,
+  });
+}
+
+if (!data.value.isInternal) {
+  await navigateTo(`/kegiatan/${encodeURIComponent(data.value.event.slug)}`, {
+    redirectCode: 302,
+    replace: true,
+  });
+}
+
+useHead(() => ({
+  title: data.value?.event ? `Daftar: ${data.value.event.title}` : "Formulir pendaftaran",
+  meta: [{ key: "robots", name: "robots", content: "noindex, nofollow" }],
+}));
+
+const formData = computed(() => data.value!);
+const kembali = computed(() => `/kegiatan/${formData.value.event.slug}`);
+const isFormReady = computed(
+  () =>
+    formData.value.open &&
+    Boolean(formData.value.form) &&
+    Boolean(formData.value.definition) &&
+    Boolean(formData.value.token),
+);
+
+const closedHint = computed(() => {
+  const payload = formData.value;
+  if (payload.registrationState === "segera_dibuka" && payload.event.registration_open_at) {
+    return `Pendaftaran dibuka ${formatTanggal(payload.event.registration_open_at)}.`;
+  }
+  return payload.registrationLabel.hint ?? "Formulir pendaftaran belum tersedia.";
+});
+
+async function submitForm(fd: FormData): Promise<PublicFormSubmitResult> {
+  return $fetch<PublicFormSubmitResult>(
+    `/api/public/forms/${encodeURIComponent(formData.value.event.id)}/submit`,
+    {
+      method: "POST",
+      body: fd,
+    },
+  );
+}
+</script>
+
+<template>
+  <div>
+    <SitePageHeader
+      eyebrow="Formulir pendaftaran"
+      :title="formData.event.title"
+      :breadcrumb="[
+        { href: '/', label: 'Beranda' },
+        { href: '/kegiatan', label: 'Kegiatan' },
+        { href: kembali, label: formData.event.title },
+        { label: 'Daftar' },
+      ]"
+    >
+      <template v-if="formData.intro" #description>
+        <span class="whitespace-pre-line">{{ formData.intro }}</span>
+      </template>
+    </SitePageHeader>
+
+    <div v-if="!isFormReady" class="mx-auto max-w-2xl px-4 pt-12 pb-8 sm:px-6">
+      <div class="rounded-panel border border-navy-200/80 bg-white px-6 py-10 text-center">
+        <h2 class="text-xl font-semibold tracking-heading text-navy-950">
+          {{ formData.registrationLabel.text }}
+        </h2>
+        <p class="mx-auto mt-2 max-w-md text-sm leading-relaxed text-navy-600">
+          {{ closedHint }}
+        </p>
+        <div class="mt-6">
+          <UiButtonLink :href="kembali" variant="secondary">
+            <UiIcon name="arrow-left" class="size-4" />
+            Kembali ke halaman kegiatan
+          </UiButtonLink>
+        </div>
+      </div>
+    </div>
+
+    <div v-else class="mx-auto max-w-4xl px-4 pt-10 pb-8 sm:px-6 sm:pt-12">
+      <p
+        v-if="formData.event.registration_close_at"
+        class="mx-auto mb-6 max-w-2xl text-sm text-navy-600"
+      >
+        Pendaftaran ditutup
+        {{ " " }}
+        <span class="font-medium text-navy-950">
+          {{ formatTanggal(formData.event.registration_close_at) }}
+        </span>
+        .
+      </p>
+
+      <FormulirFormulirPublik
+        :definition="formData.definition!"
+        :token="formData.token!"
+        :collect-email="formData.form!.collectEmail"
+        :consent-text="formData.form!.consentText"
+        :collective-enabled="formData.form!.collectiveEnabled"
+        :collective-ticket-mode="formData.form!.collectiveTicketMode"
+        :collective-max-participants="formData.form!.collectiveMaxParticipants"
+        :on-submit="submitForm"
+        :back-href="kembali"
+      />
+    </div>
+  </div>
+</template>

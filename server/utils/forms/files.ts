@@ -9,7 +9,10 @@
  */
 
 import type { FileKind } from "#shared/types/forms";
+import { acceptAttribute, FILE_KIND_LABEL, formatUkuran } from "#shared/utils/forms/file-ui";
 import { detectImageType } from "#shared/utils/validation";
+
+export { acceptAttribute, FILE_KIND_LABEL, formatUkuran };
 
 export type DetectedFile = { kind: FileKind; mime: string; ext: string };
 
@@ -52,26 +55,6 @@ export function detectFileType(bytes: Uint8Array, originalName: string): Detecte
   return null;
 }
 
-/** Atribut `accept` untuk <input type="file"> sesuai jenis yang diizinkan. */
-export function acceptAttribute(kinds: readonly FileKind[]): string {
-  const peta: Record<FileKind, string[]> = {
-    image: [".jpg", ".jpeg", ".png", ".webp", ".avif"],
-    pdf: [".pdf"],
-    document: [".docx"],
-    spreadsheet: [".xlsx"],
-    presentation: [".pptx"],
-  };
-  return kinds.flatMap((k) => peta[k]).join(",");
-}
-
-export const FILE_KIND_LABEL: Record<FileKind, string> = {
-  image: "Gambar (JPG, PNG, WebP)",
-  pdf: "PDF",
-  document: "Dokumen Word (.docx)",
-  spreadsheet: "Spreadsheet Excel (.xlsx)",
-  presentation: "Presentasi PowerPoint (.pptx)",
-};
-
 const UNSAFE_FILENAME_CHARS = new Set(['"', "<", ">", "|", "*", "?", ":"]);
 
 /** Nama asli yang aman untuk disimpan & ditampilkan (tanpa path, karakter kendali dibuang). */
@@ -85,11 +68,4 @@ export function sanitizeOriginalName(name: string): string {
     }
   }
   return (bersih.trim() || "berkas").slice(0, 200);
-}
-
-/** Ukuran berkas yang terbaca: "1,2 MB". */
-export function formatUkuran(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toLocaleString("id-ID", { maximumFractionDigits: 1 })} MB`;
 }
