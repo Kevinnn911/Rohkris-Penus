@@ -4,6 +4,10 @@ import { computed } from "vue";
 
 import type { EventRow, NewsPostRow } from "#shared/types/db";
 
+definePageMeta({
+  key: (route) => route.fullPath,
+});
+
 type PublicBeritaDetailResponse = {
   post: NewsPostRow;
   bodyHtml: string;

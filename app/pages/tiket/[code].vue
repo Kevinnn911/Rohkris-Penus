@@ -6,6 +6,7 @@ import type { PublicTicketResponse } from "#shared/types/tiket";
 
 definePageMeta({
   layout: "default",
+  key: (route) => route.fullPath,
 });
 
 useHead({

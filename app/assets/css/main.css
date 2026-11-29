@@ -390,35 +390,35 @@ body {
   height: auto;
 }
 
-/* Pengaturan cetak / Simpan PDF khusus E-Tiket (#e-tiket-card) */
+/* Pengaturan cetak / Simpan PDF khusus E-Tiket (#e-tiket-card / #e-tiket-card-*) */
 @media print {
-  body:has(#e-tiket-card) {
+  body:has([id^="e-tiket-card"]) {
     background-color: #ffffff !important;
   }
-  body:has(#e-tiket-card) header,
-  body:has(#e-tiket-card) footer,
-  body:has(#e-tiket-card) nav,
-  body:has(#e-tiket-card) aside {
+  body:has([id^="e-tiket-card"]) header,
+  body:has([id^="e-tiket-card"]) footer,
+  body:has([id^="e-tiket-card"]) nav,
+  body:has([id^="e-tiket-card"]) aside {
     display: none !important;
   }
-  body:has(#e-tiket-card) [role="dialog"] {
+  body:has([id^="e-tiket-card"]) [role="dialog"] {
     position: static !important;
     background: transparent !important;
     padding: 0 !important;
     backdrop-filter: none !important;
   }
-  body:has(#e-tiket-card) [role="dialog"] > div {
+  body:has([id^="e-tiket-card"]) [role="dialog"] > div {
     max-height: none !important;
     overflow: visible !important;
     box-shadow: none !important;
     padding: 0 !important;
   }
-  #e-tiket-card,
-  #e-tiket-card * {
+  [id^="e-tiket-card"],
+  [id^="e-tiket-card"] * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
-  #e-tiket-card {
+  [id^="e-tiket-card"] {
     box-shadow: none !important;
     break-inside: avoid;
   }

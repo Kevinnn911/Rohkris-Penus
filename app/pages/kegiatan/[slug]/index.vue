@@ -24,6 +24,10 @@ const MODE_LABEL: Record<string, string> = {
   tbd: "Akan diumumkan",
 };
 
+definePageMeta({
+  key: (route) => route.fullPath,
+});
+
 const route = useRoute();
 const config = useRuntimeConfig();
 const requestUrl = useRequestURL();
