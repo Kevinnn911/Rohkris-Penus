@@ -6,17 +6,20 @@ import { Socket } from "node:net";
 import { createEvent, type H3Event } from "h3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AdminUser } from "#shared/types/db";
+import type { AdminUser, EventFormRow, EventRow } from "#shared/types/db";
 import adminsIndexHandler from "~~/server/api/admin/admins/index.get";
 import mediaUploadHandler from "~~/server/api/admin/media/upload.post";
 import publicEventDetailHandler from "~~/server/api/public/events/[slug].get";
+import publicFormEditGetHandler from "~~/server/api/public/forms/edit/[token].get";
+import publicFormGetHandler from "~~/server/api/public/forms/[slug].get";
 import publicTicketHandler from "~~/server/api/public/tickets/[code].get";
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
 import { requireAdminForApi, requireSuperAdminForApi } from "~~/server/utils/auth/guard";
 import * as sessionUtils from "~~/server/utils/auth/session";
+import { toPublicFormSettings } from "~~/server/utils/data/forms";
 import * as dbUtils from "~~/server/utils/db";
 import * as envUtils from "~~/server/utils/env";
-import { buildFormDataFromParts } from "~~/server/utils/http";
+import { buildFormDataFromParts, parseJsonOrFormBody } from "~~/server/utils/http";
 
 vi.mock("~~/server/utils/auth/session", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~~/server/utils/auth/session")>();
@@ -34,6 +37,10 @@ vi.mock("~~/server/utils/db", async (importOriginal) => {
     query: vi.fn(actual.query),
   };
 });
+
+vi.mock("~~/server/utils/db/ensure-collective-schema", () => ({
+  ensureExtendedFormTicketSchema: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock("~~/server/utils/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~~/server/utils/env")>();
@@ -383,5 +390,216 @@ describe("Endpoint handler smoke contracts", () => {
     await expect(publicTicketHandler(badSigTicketReq)).rejects.toMatchObject({
       statusCode: 404,
     });
+  });
+});
+
+function makeMockFormRow(overrides: Partial<EventFormRow> = {}): EventFormRow {
+  return {
+    id: "form-1",
+    event_id: "evt-1",
+    definition: JSON.stringify({
+      schemaVersion: 1,
+      sections: [
+        {
+          id: "sec12345",
+          title: "Data Diri",
+          items: [{ id: "q1234567", kind: "short_text", title: "Nama", required: true }],
+        },
+      ],
+    }),
+    definition_hash: "hash-1",
+    version: 1,
+    revision: 1,
+    question_count: 1,
+    response_count: 2,
+    quota: 100,
+    collect_email: true,
+    limit_one_per_email: true,
+    allow_edit: true,
+    send_confirmation: true,
+    confirmation_message: "Pesan rahasia pasca daftar",
+    consent_text: "Setuju",
+    ticket_enabled: true,
+    ticket_name_question_id: "q1234567",
+    ticket_redemption_mode: "flexible",
+    ticket_benefits_config: JSON.stringify([{ key: "konsumsi", name: "Kupon Konsumsi" }]),
+    whatsapp_enabled: true,
+    whatsapp_url: "https://chat.whatsapp.com/SecretInviteToken123",
+    whatsapp_message: "Gabung grup peserta",
+    collective_enabled: true,
+    collective_ticket_mode: "per_participant",
+    collective_max_participants: 15,
+    collective_rep_phone_question_id: "q2345678",
+    collective_participants_question_id: "q3456789",
+    created_by: "admin-1",
+    updated_by: "admin-1",
+    created_at: "2026-10-01T00:00:00.000Z",
+    updated_at: "2026-10-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeMockPublishedEvent(overrides: Partial<EventRow> = {}): EventRow {
+  return {
+    id: "evt-1",
+    title: "Natal Rohkris 2026",
+    slug: "natal-2026",
+    category: "Natal",
+    summary: "Perayaan Natal",
+    description: "Deskripsi",
+    cover_image_url: null,
+    start_at: "2099-12-20T10:00:00.000Z",
+    end_at: "2099-12-20T14:00:00.000Z",
+    location: "Aula Sekolah",
+    event_mode: "offline",
+    registration_url: null,
+    registration_open_at: null,
+    registration_close_at: null,
+    registration_status: "open",
+    registration_mode: "internal",
+    ticket_design: "natal",
+    cost_info: null,
+    dress_code: null,
+    participant_rules: null,
+    contact_info: null,
+    resource_url: null,
+    is_featured: false,
+    status: "published",
+    created_by: "admin-1",
+    updated_by: "admin-1",
+    created_at: "2026-10-01T00:00:00.000Z",
+    updated_at: "2026-10-01T00:00:00.000Z",
+    published_at: "2026-10-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("Sanitized public form settings & JSON body safety", () => {
+  it("toPublicFormSettings omits whatsappUrl and admin-only fields while preserving public UI settings", () => {
+    const publicSettings = toPublicFormSettings(makeMockFormRow(), "natal");
+
+    expect(publicSettings).toEqual({
+      quota: 100,
+      collectEmail: true,
+      allowEdit: true,
+      consentText: "Setuju",
+      ticketEnabled: true,
+      ticketDesign: "natal",
+      collectiveEnabled: true,
+      collectiveTicketMode: "per_participant",
+      collectiveMaxParticipants: 15,
+    });
+
+    const record = publicSettings as Record<string, unknown>;
+    for (const forbidden of [
+      "whatsappUrl",
+      "whatsappMessage",
+      "whatsappEnabled",
+      "confirmationMessage",
+      "limitOnePerEmail",
+      "sendConfirmation",
+      "ticketNameQuestionId",
+      "ticketRedemptionMode",
+      "ticketBenefitsConfig",
+      "collectiveRepPhoneQuestionId",
+      "collectiveParticipantsQuestionId",
+    ]) {
+      expect(forbidden in record).toBe(false);
+    }
+  });
+
+  it("public form GET and edit GET sanitize settings and hide closed edit payloads", async () => {
+    const prevSecret = process.env.ADMIN_SECRET_KEY;
+    process.env.ADMIN_SECRET_KEY = "test-secret-key-for-public-form-tests";
+
+    try {
+      vi.mocked(envUtils.isDatabaseConfigured).mockReturnValue(true);
+
+      const mockEvent = makeMockPublishedEvent();
+      const mockForm = makeMockFormRow();
+
+      vi.mocked(dbUtils.queryOne)
+        .mockResolvedValueOnce(mockEvent)
+        .mockResolvedValueOnce(mockForm);
+
+      const openFormRes = await publicFormGetHandler(
+        createTestEvent("https://rohkris.id/api/public/forms/natal-2026", {
+          params: { slug: "natal-2026" },
+        }),
+      );
+      expect(openFormRes.open).toBe(true);
+      expect(openFormRes.settings).not.toBeNull();
+      expect("whatsappUrl" in (openFormRes.settings as Record<string, unknown>)).toBe(false);
+      expect("confirmationMessage" in (openFormRes.settings as Record<string, unknown>)).toBe(false);
+
+      const validEditToken = "A".repeat(43);
+      vi.mocked(dbUtils.queryOne)
+        .mockResolvedValueOnce({
+          id: "resp-1",
+          form_id: "form-1",
+          form_version: 1,
+          respondent_email: "siswa@smk.id",
+          email_norm: "siswa@smk.id",
+          dedupe_key: null,
+          answers: JSON.stringify({ q1234567: "Budi" }),
+          edit_token_hash: "hash",
+          edit_count: 0,
+          email_status: "sent",
+          email_sent_at: null,
+          ip: "127.0.0.1",
+          user_agent: "Test",
+          submitted_at: "2026-10-02T00:00:00.000Z",
+          edited_at: null,
+        })
+        .mockResolvedValueOnce(makeMockFormRow({ allow_edit: false }))
+        .mockResolvedValueOnce(mockEvent);
+      vi.mocked(dbUtils.query)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      const closedEditRes = await publicFormEditGetHandler(
+        createTestEvent(`https://rohkris.id/api/public/forms/edit/${validEditToken}`, {
+          params: { token: validEditToken },
+        }),
+      );
+      expect(closedEditRes.canEdit).toBe(false);
+      expect(closedEditRes.settings).toBeNull();
+      expect(closedEditRes.definition).toBeNull();
+      expect(closedEditRes.token).toBeNull();
+    } finally {
+      process.env.ADMIN_SECRET_KEY = prevSecret;
+    }
+  });
+
+  it("parseJsonOrFormBody safely returns {} for non-object JSON payloads (string, number, null, array)", async () => {
+    for (const rawJson of ['"foo"', "123", "null", "[]"]) {
+      const event = createTestEvent("https://rohkris.id/api/admin/events/evt-1/featured", {
+        method: "PATCH",
+        headers: {
+          host: "rohkris.id",
+          origin: "https://rohkris.id",
+          "content-type": "application/json",
+        },
+        body: rawJson,
+      });
+
+      const parsed = await parseJsonOrFormBody<Record<string, unknown>>(event);
+      expect(parsed).toEqual({});
+      expect("unggulan" in parsed).toBe(false);
+      expect("is_active" in parsed).toBe(false);
+    }
+
+    const validObjEvent = createTestEvent("https://rohkris.id/api/admin/events/evt-1/featured", {
+      method: "PATCH",
+      headers: {
+        host: "rohkris.id",
+        origin: "https://rohkris.id",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ unggulan: true }),
+    });
+    const validParsed = await parseJsonOrFormBody<Record<string, unknown>>(validObjEvent);
+    expect(validParsed).toEqual({ unggulan: true });
+    expect("unggulan" in validParsed).toBe(true);
   });
 });

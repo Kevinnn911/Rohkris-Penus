@@ -50,32 +50,69 @@ export function readAnswers(raw: string | null | undefined): StoredAnswers {
   }
 }
 
-export function settingsFromRow(
-  row: EventFormRow,
+export type PublicFormSettings = Pick<
+  FormSettings,
+  | "quota"
+  | "collectEmail"
+  | "allowEdit"
+  | "consentText"
+  | "ticketEnabled"
+  | "ticketDesign"
+  | "collectiveEnabled"
+  | "collectiveTicketMode"
+  | "collectiveMaxParticipants"
+>;
+
+/**
+ * Pengaturan formulir aman untuk halaman pendaftaran & ubah jawaban publik.
+ * Sengaja menghilangkan tautan/pesan undangan WhatsApp, pesan konfirmasi privat,
+ * opsi internal admin, dan pemetaan ID pertanyaan internal.
+ */
+export function toPublicFormSettings(
+  row: Pick<
+    EventFormRow,
+    | "quota"
+    | "collect_email"
+    | "allow_edit"
+    | "consent_text"
+    | "ticket_enabled"
+    | "collective_enabled"
+    | "collective_ticket_mode"
+    | "collective_max_participants"
+  >,
   eventTicketDesign?: string | null,
-): FormSettings {
+): PublicFormSettings {
   return {
     quota: row.quota,
     collectEmail: Boolean(row.collect_email),
-    limitOnePerEmail: Boolean(row.limit_one_per_email),
     allowEdit: Boolean(row.allow_edit),
-    sendConfirmation: Boolean(row.send_confirmation),
-    confirmationMessage: row.confirmation_message,
     consentText: row.consent_text,
     ticketEnabled: row.ticket_enabled === undefined ? true : Boolean(row.ticket_enabled),
     ticketDesign: normalizeTicketDesign(eventTicketDesign),
-    ticketNameQuestionId: row.ticket_name_question_id ?? null,
-    ticketRedemptionMode: row.ticket_redemption_mode ?? "flexible",
-    ticketBenefitsConfig: parseBenefitsConfig(row.ticket_benefits_config),
-    whatsappEnabled: Boolean(row.whatsapp_enabled),
-    whatsappUrl: row.whatsapp_url ?? null,
-    whatsappMessage: row.whatsapp_message ?? null,
     collectiveEnabled: Boolean(row.collective_enabled),
     collectiveTicketMode: row.collective_ticket_mode ?? "group_single",
     collectiveMaxParticipants:
       row.collective_max_participants && row.collective_max_participants > 0
         ? row.collective_max_participants
         : COLLECTIVE_DEFAULT_MAX_PARTICIPANTS,
+  };
+}
+
+export function settingsFromRow(
+  row: EventFormRow,
+  eventTicketDesign?: string | null,
+): FormSettings {
+  return {
+    ...toPublicFormSettings(row, eventTicketDesign),
+    limitOnePerEmail: Boolean(row.limit_one_per_email),
+    sendConfirmation: Boolean(row.send_confirmation),
+    confirmationMessage: row.confirmation_message,
+    ticketNameQuestionId: row.ticket_name_question_id ?? null,
+    ticketRedemptionMode: row.ticket_redemption_mode ?? "flexible",
+    ticketBenefitsConfig: parseBenefitsConfig(row.ticket_benefits_config),
+    whatsappEnabled: Boolean(row.whatsapp_enabled),
+    whatsappUrl: row.whatsapp_url ?? null,
+    whatsappMessage: row.whatsapp_message ?? null,
     collectiveRepPhoneQuestionId: row.collective_rep_phone_question_id ?? null,
     collectiveParticipantsQuestionId: row.collective_participants_question_id ?? null,
   };

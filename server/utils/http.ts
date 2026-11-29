@@ -103,8 +103,11 @@ export async function parseJsonOrFormBody<T = Record<string, unknown>>(event: H3
     return out as T;
   }
 
-  const body = await readBody<T | undefined>(event).catch(() => undefined);
-  return (body ?? ({} as T)) as T;
+  const body = await readBody<unknown>(event).catch(() => undefined);
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return {} as T;
+  }
+  return body as T;
 }
 
 /**

@@ -7,8 +7,8 @@ import {
   buatTokenFormulir,
   getFormByEventId,
   readDefinition,
-  settingsFromRow,
   summaryFromRow,
+  toPublicFormSettings,
 } from "~~/server/utils/data/forms";
 import { getEventBySlug } from "~~/server/utils/data/public";
 
@@ -71,7 +71,7 @@ export default defineEventHandler(async (event) => {
           collectiveMaxParticipants: form.collective_max_participants ?? 20,
         }
       : null,
-    settings: open && form ? settingsFromRow(form, eventRow.ticket_design) : null,
+    settings: open && form ? toPublicFormSettings(form, eventRow.ticket_design) : null,
     definition: open ? definition : null,
     intro: definition?.intro ?? null,
     token: open ? token : null,

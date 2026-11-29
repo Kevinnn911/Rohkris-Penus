@@ -17,8 +17,8 @@ import {
   cariResponsDariToken,
   readAnswers,
   readDefinition,
-  settingsFromRow,
   summaryFromRow,
+  toPublicFormSettings,
 } from "~~/server/utils/data/forms";
 import { queryOne } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
@@ -94,9 +94,11 @@ export default defineEventHandler(async (event) => {
         ).catch(() => [])
       : [];
 
+  const canEdit = Boolean(bolehUbah && tokenForm);
+
   return {
     event: eventRow,
-    canEdit: Boolean(bolehUbah && tokenForm),
+    canEdit,
     form: {
       id: form.id,
       version: form.version,
@@ -107,15 +109,17 @@ export default defineEventHandler(async (event) => {
       collectiveTicketMode: form.collective_ticket_mode ?? "group_single",
       collectiveMaxParticipants: form.collective_max_participants ?? 20,
     },
-    settings: settingsFromRow(form, eventRow.ticket_design),
-    definition,
-    token: bolehUbah ? tokenForm : null,
-    response: {
-      email: ditemukan.response.respondent_email ?? "",
-      answers: initialAnswers as Answers,
-      collective: initialCollective,
-      files: initialFiles,
-    },
+    settings: canEdit ? toPublicFormSettings(form, eventRow.ticket_design) : null,
+    definition: canEdit ? definition : null,
+    token: canEdit ? tokenForm : null,
+    response: canEdit
+      ? {
+          email: ditemukan.response.respondent_email ?? "",
+          answers: initialAnswers as Answers,
+          collective: initialCollective,
+          files: initialFiles,
+        }
+      : null,
     tickets,
   };
 });
