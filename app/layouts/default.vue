@@ -3,17 +3,13 @@
 import { computed } from "vue";
 
 import type { SiteSettings } from "#shared/types/db";
+import type { PublicBootstrapResponse } from "#shared/types/ui";
 
-type BootstrapResponse = {
-  configured: boolean;
-  settings: SiteSettings;
-};
-
-const { data } = await useAsyncData<BootstrapResponse>(
+const { data } = await useAsyncData<PublicBootstrapResponse>(
   "site-bootstrap",
-  () => $fetch<BootstrapResponse>("/api/public/bootstrap"),
+  () => $fetch<PublicBootstrapResponse>("/api/public/bootstrap"),
   {
-    default: () => ({ configured: true, settings: {} }),
+    default: () => ({ configured: true, settings: {}, aboutBodyHtml: "" }),
   },
 );
 

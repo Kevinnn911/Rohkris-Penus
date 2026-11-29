@@ -1,5 +1,13 @@
 // File: shared/types/ui.ts
 
+import type { SiteSettings } from "#shared/types/db";
+
+export type PublicBootstrapResponse = {
+  configured: boolean;
+  settings: SiteSettings;
+  aboutBodyHtml: string;
+};
+
 export type BadgeTone = "success" | "warning" | "danger" | "neutral" | "info" | "gold";
 
 export type TagTone = "kuning" | "merah" | "hijau" | "biru";
