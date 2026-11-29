@@ -1,0 +1,92 @@
+// File: server/api/admin/events/[id]/responses.get.ts
+
+import { createError, defineEventHandler, getRouterParam } from "h3";
+
+import { summarize } from "#shared/utils/forms/summary";
+import { requireAdminForApi } from "~~/server/utils/auth/guard";
+import { getEventById } from "~~/server/utils/data/admin";
+import {
+  getFormByEventId,
+  getFormVersions,
+  getResponseFiles,
+  getResponses,
+  readAnswers,
+  readDefinition,
+} from "~~/server/utils/data/forms";
+
+export default defineEventHandler(async (event) => {
+  await requireAdminForApi(event);
+
+  const id = getRouterParam(event, "id") ?? "";
+  const [eventRow, form] = await Promise.all([getEventById(id), getFormByEventId(id)]);
+  if (!eventRow) {
+    throw createError({ statusCode: 404, statusMessage: "Kegiatan tidak ditemukan" });
+  }
+
+  const definition = form ? readDefinition(form.definition) : null;
+  if (!form || !definition) {
+    return {
+      event: eventRow,
+      hasForm: false,
+      form: null,
+      definition: null,
+      responses: [],
+      versions: {},
+      summaries: [],
+      total: 0,
+      totalPeserta: 0,
+    };
+  }
+
+  const [rows, files, versions] = await Promise.all([
+    getResponses(form.id),
+    getResponseFiles(form.id),
+    getFormVersions(form.id),
+  ]);
+
+  const parsedResponses = rows.map((r) => ({ row: r, answers: readAnswers(r.answers) }));
+  const total = parsedResponses.length;
+  const totalPeserta = rows.reduce(
+    (sum, r) => sum + Math.max(1, Number(r.participant_count ?? 1)),
+    0,
+  );
+
+  return {
+    event: eventRow,
+    hasForm: true,
+    form: {
+      id: form.id,
+      quota: form.quota,
+      responseCount: Number(form.response_count ?? 0),
+      collectiveEnabled: Boolean(form.collective_enabled),
+    },
+    definition,
+    responses: parsedResponses.map(({ row, answers }) => ({
+      id: row.id,
+      formVersion: row.form_version,
+      participantCount: Math.max(1, Number(row.participant_count ?? 1)),
+      email: row.respondent_email,
+      submittedAt: row.submitted_at,
+      editedAt: row.edited_at,
+      editCount: row.edit_count,
+      emailStatus: row.email_status,
+      answers,
+      files: files
+        .filter((f) => f.response_id === row.id)
+        .map((f) => ({
+          id: f.id,
+          questionId: f.question_id,
+          name: f.original_name,
+          size: f.size_bytes,
+          mime: f.mime,
+        })),
+    })),
+    versions: Object.fromEntries(versions.entries()),
+    summaries: summarize(
+      definition,
+      parsedResponses.map((r) => r.answers),
+    ),
+    total,
+    totalPeserta,
+  };
+});
