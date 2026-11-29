@@ -1,3 +1,5 @@
+// File: lib/forms/rate-limit.ts
+
 import "server-only";
 
 import { headers } from "next/headers";
@@ -5,10 +7,10 @@ import { headers } from "next/headers";
 import { execute, query, toMysqlDatetime } from "@/lib/db";
 
 /**
- * Pembatas laju formulir publik (tanpa login).
+ * Pembatas laju formulir publik (tanpa login) berbasis IP jaringan.
  *
- * Batasnya sengaja longgar: satu sekolah sering berbagi satu IP publik (NAT),
- * jadi puluhan siswa sah bisa mengirim dari IP yang sama. Pertahanan utama
+ * Batasnya sengaja longgar karena satu sekolah sering berbagi satu IP publik (NAT),
+ * sehingga puluhan siswa sah dapat mengirim dari IP yang sama. Pertahanan utama
  * terhadap bot adalah honeypot + token waktu render (lib/forms/token.ts).
  */
 
@@ -19,9 +21,6 @@ const BATAS: Record<RateKind, { windowMs: number; perIp: number }> = {
   edit: { windowMs: 10 * 60 * 1000, perIp: 30 },
   email: { windowMs: 24 * 60 * 60 * 1000, perIp: 200 },
 };
-
-/** Maks email konfirmasi ke satu alamat per 24 jam (mencegah formulir dipakai untuk spam). */
-export const EMAIL_PER_ADDRESS_PER_DAY = 3;
 
 /**
  * IP klien untuk pembatas laju. Memakai entri PALING KANAN x-forwarded-for
@@ -48,15 +47,6 @@ export async function isRateLimited(formId: string, kind: RateKind, ip: string):
     [formId, kind, ip, since],
   );
   return Number(rows[0]?.n ?? 0) >= perIp;
-}
-
-export async function countEmailsTo(emailNorm: string): Promise<number> {
-  const since = toMysqlDatetime(new Date(Date.now() - BATAS.email.windowMs));
-  const rows = await query<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM form_rate_events WHERE kind = 'email' AND email_norm = ? AND created_at > ?",
-    [emailNorm, since],
-  );
-  return Number(rows[0]?.n ?? 0);
 }
 
 export async function recordRateEvent(

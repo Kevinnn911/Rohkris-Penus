@@ -4,15 +4,22 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 import type { TicketBenefitConfig } from "@/lib/db/types";
 import { getAdminSecretKey } from "@/lib/env";
+import { readCollectiveFromAnswers } from "@/lib/forms/collective";
 import { allQuestions, type FormDefinition, type StoredAnswers } from "@/lib/forms/types";
+import { isValidEmail } from "@/lib/forms/validate-answers";
+import {
+  DEFAULT_TICKET_BENEFITS,
+  MAX_ATTENDEE_NAME_LENGTH,
+  MAX_BENEFIT_KEY_LENGTH,
+  MAX_BENEFIT_NAME_LENGTH,
+} from "@/lib/tickets/constants";
 
-export const DEFAULT_TICKET_BENEFITS: TicketBenefitConfig[] = [
-  { key: "konsumsi", name: "Kupon Konsumsi" },
-];
-
-export const MAX_ATTENDEE_NAME_LENGTH = 120;
-export const MAX_BENEFIT_KEY_LENGTH = 64;
-export const MAX_BENEFIT_NAME_LENGTH = 100;
+export {
+  DEFAULT_TICKET_BENEFITS,
+  MAX_ATTENDEE_NAME_LENGTH,
+  MAX_BENEFIT_KEY_LENGTH,
+  MAX_BENEFIT_NAME_LENGTH,
+};
 
 /**
  * Format kode tiket human-readable:
@@ -25,22 +32,113 @@ export function generateTicketCode(eventSlug: string): string {
     .slice(0, 5)
     .toUpperCase();
   const prefix = cleanSlug || "EVT";
-  // Karakter yang tidak ambigu (tanpa 0/O, 1/I)
+  // Karakter yang tidak ambigu (tanpa 0/O, 1/I) - tepat 32 simbol (bebas bias modulo)
   const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const bytes = randomBytes(4);
+  const bytes = randomBytes(6);
   let rand = "";
-  for (let i = 0; i < 6; i++) {
-    rand += chars[bytes[i % bytes.length]! % chars.length];
+  for (let i = 0; i < 6; i += 1) {
+    rand += chars[bytes[i]! % chars.length];
   }
   return `ROH-${prefix}-${rand}`;
 }
 
 /**
- * Membuat HMAC signature untuk validasi keaslian tiket.
+ * Membuat HMAC signature 16 karakter untuk validasi keaslian kode tiket.
  */
 export function signTicketCode(ticketCode: string): string {
   const secret = getAdminSecretKey();
-  return createHmac("sha256", secret).update(ticketCode.trim().toUpperCase()).digest("hex").slice(0, 16);
+  return createHmac("sha256", secret)
+    .update(ticketCode.trim().toUpperCase())
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/**
+ * Memverifikasi signature HMAC kode tiket untuk halaman publik /tiket/[code]?sig=...
+ */
+export function verifyTicketSignature(
+  ticketCode: string,
+  providedSignature: string | null | undefined,
+): boolean {
+  const cleanCode = ticketCode.trim().toUpperCase();
+  const cleanSig = (providedSignature ?? "").trim().toLowerCase();
+  if (!cleanCode || !cleanSig) return false;
+
+  const expectedSig = signTicketCode(cleanCode).toLowerCase();
+  const bufProvided = Buffer.from(cleanSig, "utf8");
+  const bufExpected = Buffer.from(expectedSig, "utf8");
+  if (bufProvided.length !== bufExpected.length) return false;
+  return timingSafeEqual(bufProvided, bufExpected);
+}
+
+/**
+ * Membuat HMAC signature 16 karakter untuk akses daftar seluruh tiket dalam satu kiriman rombongan.
+ */
+export function signResponseGroupToken(responseId: string): string {
+  const secret = getAdminSecretKey();
+  return createHmac("sha256", secret)
+    .update(`GROUP:${responseId.trim()}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/**
+ * Memverifikasi signature akses daftar tiket satu kiriman rombongan (?all=1&rsig=...).
+ */
+export function verifyResponseGroupSignature(
+  responseId: string,
+  providedSignature: string | null | undefined,
+): boolean {
+  const cleanId = responseId.trim();
+  const cleanSig = (providedSignature ?? "").trim().toLowerCase();
+  if (!cleanId || !cleanSig) return false;
+
+  const expectedSig = signResponseGroupToken(cleanId).toLowerCase();
+  const bufProvided = Buffer.from(cleanSig, "utf8");
+  const bufExpected = Buffer.from(expectedSig, "utf8");
+  if (bufProvided.length !== bufExpected.length) return false;
+  return timingSafeEqual(bufProvided, bufExpected);
+}
+
+/**
+ * Membangun URL resmi halaman publik unduh E-Tiket PNG bertanda tangan HMAC.
+ */
+export function buildPublicTicketUrl(
+  siteUrl: string,
+  ticketCode: string,
+  options?: { responseId?: string; includeGroupAll?: boolean },
+): string {
+  const base = siteUrl.replace(/\/+$/, "");
+  const code = ticketCode.trim().toUpperCase();
+  const sig = signTicketCode(code);
+  const params = new URLSearchParams({ sig });
+  if (options?.includeGroupAll && options.responseId) {
+    params.set("all", "1");
+    params.set("rsig", signResponseGroupToken(options.responseId));
+  }
+  return `${base}/tiket/${encodeURIComponent(code)}?${params.toString()}`;
+}
+
+/**
+ * Membangun URL langsung berkas gambar PNG E-Tiket bertanda tangan HMAC
+ * (/tiket/[code]/png?sig=...). Bila siteUrl dikosongkan (""), menghasilkan path relatif.
+ */
+export function buildPublicTicketPngUrl(
+  siteUrl: string,
+  ticketCode: string,
+  options?: { download?: boolean; design?: string | null },
+): string {
+  const base = siteUrl.replace(/\/+$/, "");
+  const code = ticketCode.trim().toUpperCase();
+  const sig = signTicketCode(code);
+  const params = new URLSearchParams({ sig });
+  if (options?.design) {
+    params.set("d", options.design.trim().toLowerCase());
+  }
+  if (options?.download) {
+    params.set("download", "1");
+  }
+  return `${base}/tiket/${encodeURIComponent(code)}/png?${params.toString()}`;
 }
 
 /**
@@ -59,21 +157,14 @@ export function verifyScannedQrSignature(scannedText: string): boolean {
     }
     const code = parts[2].trim().toUpperCase();
     const providedSig = parts[3].trim().toLowerCase();
-    const expectedSig = signTicketCode(code).toLowerCase();
-
-    const bufProvided = Buffer.from(providedSig, "utf8");
-    const bufExpected = Buffer.from(expectedSig, "utf8");
-    if (bufProvided.length !== bufExpected.length) {
-      return false;
-    }
-    return timingSafeEqual(bufProvided, bufExpected);
+    return verifyTicketSignature(code, providedSig);
   }
 
   return true;
 }
 
 /**
- * Memvalidasi payload QR code dan mengekstrak kode tiket.
+ * Memvalidasi payload QR code / Barcode 1D dan mengekstrak kode tiket.
  * Menerima:
  * - "ROHKRIS:TICKET:<code_tiket>:<signature>"
  * - URL lengkap yang memuat kode tiket
@@ -98,16 +189,18 @@ export function parseScannedTicketCode(scannedText: string): string | null {
       const codeParam = url.searchParams.get("code") || url.searchParams.get("ticket");
       if (codeParam) return codeParam.trim().toUpperCase();
       const segments = url.pathname.split("/").filter(Boolean);
-      const last = segments[segments.length - 1];
-      if (last && /^ROH-[A-Z0-9]+-[A-Z0-9]+$/i.test(last)) {
-        return last.trim().toUpperCase();
+      for (let i = segments.length - 1; i >= 0; i -= 1) {
+        const seg = segments[i];
+        if (seg && /^ROH-[A-Z0-9]+-[A-Z0-9]+$/i.test(seg)) {
+          return seg.trim().toUpperCase();
+        }
       }
     } catch {
       // bukan URL valid, abaikan
     }
   }
 
-  // Format 3: Raw ticket code (misal dari gun scanner atau ketikan panitia)
+  // Format 3: Raw ticket code (dari scanner kamera Code-128B, alat gun scanner, atau ketikan panitia)
   const match = trimmed.match(/ROH-[A-Z0-9]+-[A-Z0-9]+/i);
   if (match) {
     return match[0].toUpperCase();
@@ -119,30 +212,36 @@ export function parseScannedTicketCode(scannedText: string): string | null {
 /**
  * Mengurai konfigurasi kupon/benefit dari teks JSON di event_forms.
  * Menghapus kunci duplikat dan membatasi panjang sesuai skema kolom database.
+ * Mengizinkan array kosong ("[]") untuk tiket murni presensi tanpa kupon.
  */
 export function parseBenefitsConfig(raw: string | null | undefined): TicketBenefitConfig[] {
   if (!raw || !raw.trim()) return DEFAULT_TICKET_BENEFITS;
   try {
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
       const seen = new Set<string>();
       const valid: TicketBenefitConfig[] = [];
       for (const b of parsed) {
         if (
           typeof b === "object" &&
           b !== null &&
-          typeof b.key === "string" &&
-          typeof b.name === "string"
+          "key" in b &&
+          "name" in b &&
+          typeof (b as { key: unknown }).key === "string" &&
+          typeof (b as { name: unknown }).name === "string"
         ) {
-          const cleanKey = b.key.trim().toLowerCase().slice(0, MAX_BENEFIT_KEY_LENGTH);
-          const cleanName = b.name.trim().slice(0, MAX_BENEFIT_NAME_LENGTH);
+          const cleanKey = (b as { key: string }).key
+            .trim()
+            .toLowerCase()
+            .slice(0, MAX_BENEFIT_KEY_LENGTH);
+          const cleanName = (b as { name: string }).name.trim().slice(0, MAX_BENEFIT_NAME_LENGTH);
           if (cleanKey.length > 0 && cleanName.length > 0 && !seen.has(cleanKey)) {
             seen.add(cleanKey);
             valid.push({ key: cleanKey, name: cleanName });
           }
         }
       }
-      if (valid.length > 0) return valid;
+      return valid;
     }
   } catch {
     // jika json invalid, fallback ke default
@@ -151,16 +250,20 @@ export function parseBenefitsConfig(raw: string | null | undefined): TicketBenef
 }
 
 /**
- * Mencari nama peserta dari isian jawaban formulir.
- * Mendahulukan `customQuestionId` bila disetel, atau deteksi otomatis
+ * Mencari nama peserta / perwakilan dari isian jawaban formulir.
+ * Mendahulukan data kolektif (bila ada), lalu `customQuestionId`, atau deteksi otomatis
  * pertanyaan berlabel "Nama / Nama Lengkap".
- * Dibatasi maksimal 120 karakter sesuai kolom event_tickets.attendee_name.
  */
 export function resolveAttendeeName(
   answers: StoredAnswers,
   definition: FormDefinition,
   customQuestionId?: string | null,
 ): string {
+  const collective = readCollectiveFromAnswers(answers);
+  if (collective?.repName) {
+    return collective.repName.slice(0, MAX_ATTENDEE_NAME_LENGTH);
+  }
+
   if (customQuestionId && answers[customQuestionId]) {
     const val = answers[customQuestionId];
     if (typeof val === "string" && val.trim()) {
@@ -169,7 +272,6 @@ export function resolveAttendeeName(
   }
 
   const questions = allQuestions(definition);
-  // Cari pertanyaan bertipe teks yang memuat kata "nama"
   for (const q of questions) {
     if (q.kind === "short_text" && /nama/i.test(q.title)) {
       const val = answers[q.id];
@@ -179,7 +281,6 @@ export function resolveAttendeeName(
     }
   }
 
-  // Jika tidak ditemukan, ambil pertanyaan short_text pertama
   for (const q of questions) {
     if (q.kind === "short_text") {
       const val = answers[q.id];
@@ -193,9 +294,10 @@ export function resolveAttendeeName(
 }
 
 /**
- * Mencari nomor telepon/WhatsApp peserta dari isian jawaban formulir.
+ * Mencari alamat email peserta cadangan dari jawaban formulir apabila panitia
+ * mematikan collect_email bawaan tetapi membuat pertanyaan teks email sendiri.
  */
-export function resolveAttendeePhone(
+export function resolveAttendeeEmail(
   answers: StoredAnswers,
   definition: FormDefinition,
 ): string | null {
@@ -203,7 +305,35 @@ export function resolveAttendeePhone(
   for (const q of questions) {
     if (
       q.kind === "short_text" &&
-      /(wa|whatsapp|telepon|telp|hp|handphone|ponsel)/i.test(q.title)
+      (q.validation?.type === "email" || /\b(e-?mail|surel)\b/i.test(q.title))
+    ) {
+      const val = answers[q.id];
+      if (typeof val === "string") {
+        const clean = val.trim();
+        if (clean && isValidEmail(clean)) return clean;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Mencari nomor telepon/WhatsApp peserta atau perwakilan dari isian jawaban formulir.
+ */
+export function resolveAttendeePhone(
+  answers: StoredAnswers,
+  definition: FormDefinition,
+): string | null {
+  const collective = readCollectiveFromAnswers(answers);
+  if (collective?.repPhone) {
+    return collective.repPhone;
+  }
+
+  const questions = allQuestions(definition);
+  for (const q of questions) {
+    if (
+      q.kind === "short_text" &&
+      /\b(wa|whatsapp|telepon|telp|hp|handphone|ponsel)\b/i.test(q.title)
     ) {
       const val = answers[q.id];
       if (typeof val === "string" && val.trim()) return val.trim();
@@ -214,11 +344,28 @@ export function resolveAttendeePhone(
 
 /**
  * Mencari asal sekolah/instansi/kelas peserta dari isian jawaban formulir.
+ * Pada formulir khusus PJ (tanpa pertanyaan kustom), keterangan kelas per peserta
+ * di Daftar Peserta dipakai sebagai cadangan. `attendeeName` (opsional) memilih
+ * keterangan milik peserta tertentu pada mode tiket terpisah per peserta.
  */
 export function resolveAttendeeOrg(
   answers: StoredAnswers,
   definition: FormDefinition,
+  attendeeName?: string | null,
 ): string {
+  const collective = readCollectiveFromAnswers(answers);
+  if (collective && attendeeName?.trim()) {
+    const target = attendeeName.trim().toLowerCase();
+    const match = collective.participants.find((p) => p.name.trim().toLowerCase() === target);
+    if (match?.note?.trim()) {
+      return match.note.trim();
+    }
+  }
+  if (collective?.repOrg) {
+    return collective.repOrg;
+  }
+  const firstNote = collective?.participants.find((p) => p.note?.trim())?.note?.trim();
+
   const questions = allQuestions(definition);
   for (const q of questions) {
     if (
@@ -227,7 +374,21 @@ export function resolveAttendeeOrg(
     ) {
       const val = answers[q.id];
       if (typeof val === "string" && val.trim()) return val.trim();
+      if (
+        (q.kind === "multiple_choice" || q.kind === "dropdown") &&
+        typeof val === "object" &&
+        val !== null &&
+        "c" in val &&
+        typeof (val as { c: unknown }).c === "string"
+      ) {
+        const chosenId = (val as { c: string }).c;
+        const opt = q.options.find((o) => o.id === chosenId);
+        if (opt?.label.trim()) return opt.label.trim();
+      }
     }
+  }
+  if (firstNote) {
+    return firstNote;
   }
   return "SMK PLUS PELITA NUSANTARA";
 }

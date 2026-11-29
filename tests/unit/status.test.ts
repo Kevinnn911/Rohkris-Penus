@@ -1,3 +1,5 @@
+// File: tests/unit/status.test.ts
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -134,7 +136,7 @@ describe("getRegistrationState", () => {
   });
 });
 
-describe("canShowRegistrationCta — aturan paling kritis", () => {
+describe("canShowRegistrationCta - aturan paling kritis", () => {
   it("menampilkan CTA hanya saat benar-benar terbuka dengan URL https", () => {
     expect(canShowRegistrationCta(makeEvent(), NOW)).toBe(true);
   });
@@ -173,9 +175,31 @@ describe("formulir internal", () => {
     });
   });
 
-  it("tanpa pendaftaran bila formulir belum dibuat atau kosong", () => {
+  it("tanpa pendaftaran bila formulir belum dibuat atau kosong tanpa mode perwakilan/kolektif", () => {
     expect(getRegistrationState(internal({ form: null }), NOW)).toBe("tanpa_pendaftaran");
     expect(getRegistrationState(internal({ form: { ...form, questionCount: 0 } }), NOW)).toBe("tanpa_pendaftaran");
+    expect(
+      getRegistrationState(internal({ form: { ...form, questionCount: 0, collectiveEnabled: false } }), NOW),
+    ).toBe("tanpa_pendaftaran");
+  });
+
+  it("tetap daftar_terbuka bila seluruh pertanyaan tambahan dihapus tetapi Mode Perwakilan (PJ) aktif", () => {
+    const hanyaPj = internal({
+      form: { questionCount: 0, quota: 50, responseCount: 5, collectiveEnabled: true },
+    });
+    expect(getRegistrationState(hanyaPj, NOW)).toBe("daftar_terbuka");
+    expect(canShowRegistrationCta(hanyaPj, NOW)).toBe(true);
+    expect(getRegistrationCta({ ...hanyaPj, slug: "natal-2027" }, NOW)).toEqual({
+      href: "/kegiatan/natal-2027/daftar",
+      external: false,
+    });
+    expect(canEditResponse(hanyaPj, NOW)).toBe(true);
+
+    const hanyaPjKuotaPenuh = internal({
+      form: { questionCount: 0, quota: 50, responseCount: 50, collectiveEnabled: true },
+    });
+    expect(getRegistrationState(hanyaPjKuotaPenuh, NOW)).toBe("kuota_penuh");
+    expect(canEditResponse(hanyaPjKuotaPenuh, NOW)).toBe(true);
   });
 
   it("kuota penuh menutup pendaftaran tetapi tidak menghalangi ubah jawaban", () => {

@@ -1,3 +1,5 @@
+// File: lib/forms/csv.ts
+
 /**
  * Ekspor respons ke CSV yang bisa dibuka di Google Sheets maupun Excel.
  *
@@ -11,6 +13,7 @@
  *  - Waktu ditampilkan dalam WIB.
  */
 
+import { readCollectiveFromAnswers } from "@/lib/forms/collective";
 import { answerToText, type FileInfo } from "@/lib/forms/display";
 import { type FormDefinition, type Question, type StoredAnswers, allQuestions } from "@/lib/forms/types";
 
@@ -26,7 +29,7 @@ export type CsvResponse = {
   files?: ReadonlyMap<string, FileInfo>;
 };
 
-export const CSV_BOM = "﻿";
+export const CSV_BOM = "\uFEFF";
 
 /** Mengamankan & mengutip satu sel. */
 export function csvCell(value: string, delimiter: CsvDelimiter = ","): string {
@@ -36,7 +39,7 @@ export function csvCell(value: string, delimiter: CsvDelimiter = ","): string {
   return perluKutip ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
-/** Waktu ISO → "DD/MM/YYYY HH.mm.ss" WIB (format yang dikenali spreadsheet berlokal Indonesia). */
+/** Waktu ISO -> "DD/MM/YYYY HH.mm.ss" WIB (format yang dikenali spreadsheet berlokal Indonesia). */
 export function formatWaktuCsv(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -67,7 +70,7 @@ export function csvColumns(def: FormDefinition, responses: CsvResponse[]): CsvCo
   for (const r of responses) {
     const lama = r.versionDefinition ? allQuestions(r.versionDefinition) : [];
     for (const id of Object.keys(r.answers)) {
-      if (id === "_path" || dikenal.has(id)) continue;
+      if (id === "_path" || id === "_collective" || dikenal.has(id)) continue;
       const q = lama.find((x) => x.id === id);
       kolom.push({ id, title: `${q?.title ?? id} (dihapus)`, question: q });
       dikenal.add(id);
@@ -83,16 +86,43 @@ export function buildCsv(
 ): string {
   const delimiter = opts.delimiter ?? ",";
   const kolom = csvColumns(def, responses);
+  const adaKolektif = responses.some((r) => readCollectiveFromAnswers(r.answers) !== null);
   const baris: string[][] = [];
 
   const kepala = ["Waktu kirim (WIB)"];
   if (opts.includeEmail) kepala.push("Email");
+  if (adaKolektif) {
+    kepala.push(
+      "Nama Perwakilan",
+      "No. WA Perwakilan",
+      "Asal / Instansi",
+      "Jumlah Peserta",
+      "Daftar Peserta",
+    );
+  }
   kepala.push(...kolom.map((k) => k.title), "Diubah (WIB)");
   baris.push(kepala);
 
   for (const r of responses) {
     const sel = [formatWaktuCsv(r.submittedAt)];
     if (opts.includeEmail) sel.push(r.email ?? "");
+    if (adaKolektif) {
+      const col = readCollectiveFromAnswers(r.answers);
+      if (col) {
+        const daftarNama = col.participants
+          .map((p, idx) => `${idx + 1}. ${p.name}${p.note ? ` (${p.note})` : ""}`)
+          .join("\n");
+        sel.push(
+          col.repName,
+          col.repPhone,
+          col.repOrg ?? "",
+          String(col.participants.length),
+          daftarNama,
+        );
+      } else {
+        sel.push("", "", "", "1", "");
+      }
+    }
     for (const k of kolom) {
       const v = r.answers[k.id];
       sel.push(k.question ? answerToText(k.question, v, { previous: r.versionDefinition, files: r.files }) : "");

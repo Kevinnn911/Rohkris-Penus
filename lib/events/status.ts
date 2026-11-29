@@ -1,17 +1,20 @@
+// File: lib/events/status.ts
+
 import type { EventRow } from "@/lib/db/types";
 
 /**
  * Satu sumber kebenaran untuk status pendaftaran sebuah kegiatan.
  *
  * Fungsi di file ini sengaja MURNI (tanpa I/O, waktu disuntikkan lewat
- * parameter `now`) supaya bisa diuji menyeluruh — lihat tests/unit/status.test.ts.
+ * parameter `now`) supaya bisa diuji menyeluruh - lihat tests/unit/status.test.ts.
  *
- * Aturan dari prompt §7 dan PRD §FR-03:
+ * Aturan dari prompt bagian 7 dan PRD FR-03:
  *  - CTA "Daftar Sekarang" HANYA muncul bila pendaftaran benar-benar terbuka
  *    DAN (mode eksternal: registration_url ada & valid HTTPS;
- *         mode internal: formulir berisi pertanyaan & kuota belum penuh).
- *  - Pendaftaran tutup  → tampilkan label, bukan tombol rusak.
- *  - Link kosong        → jangan tampilkan tombol yang mengarah ke mana-mana.
+ *         mode internal: formulir memiliki isian yang bisa diisi - minimal satu
+ *         pertanyaan ATAU Mode Perwakilan/Kolektif aktif - & kuota belum penuh).
+ *  - Pendaftaran tutup  -> tampilkan label, bukan tombol rusak.
+ *  - Link kosong        -> jangan tampilkan tombol yang mengarah ke mana-mana.
  */
 
 export type RegistrationState =
@@ -28,9 +31,14 @@ export type InternalFormSummary = {
   questionCount: number;
   quota: number | null;
   responseCount: number;
+  /**
+   * Mode Perwakilan / Kolektif aktif. Blok Data Perwakilan (PJ) & Daftar Peserta
+   * sudah merupakan isian pendaftaran yang sah walau tanpa pertanyaan tambahan.
+   */
+  collectiveEnabled?: boolean;
 };
 
-/** Field yang relevan saja — memudahkan pengujian tanpa objek event penuh. */
+/** Field yang relevan saja - memudahkan pengujian tanpa objek event penuh. */
 export type EventRegistrationInput = Pick<
   EventRow,
   | "status"
@@ -61,6 +69,15 @@ export function isValidRegistrationUrl(url: string | null | undefined): boolean 
   } catch {
     return false;
   }
+}
+
+/**
+ * Formulir internal dianggap bisa diisi bila memiliki minimal satu pertanyaan
+ * atau Mode Perwakilan / Kolektif aktif (blok PJ & Daftar Peserta selalu tampil).
+ */
+export function hasFillableInternalForm(form: InternalFormSummary | null | undefined): boolean {
+  if (!form) return false;
+  return form.questionCount > 0 || Boolean(form.collectiveEnabled);
 }
 
 function toTime(value: string | null): number | null {
@@ -109,7 +126,7 @@ function hitungStatus(
 
   switch (event.registration_status) {
     case "not_open":
-      // Ada jadwal buka di masa depan → "segera dibuka"; selain itu tanpa pendaftaran.
+      // Ada jadwal buka di masa depan -> "segera dibuka"; selain itu tanpa pendaftaran.
       return opensAt !== null && opensAt > nowMs
         ? "segera_dibuka"
         : "tanpa_pendaftaran";
@@ -123,16 +140,17 @@ function hitungStatus(
       if (opensAt !== null && nowMs < opensAt) return "segera_dibuka";
       if (closesAt !== null && nowMs > closesAt) return "pendaftaran_ditutup";
 
-      // Terbuka tetapi tanpa tautan yang valid → jangan janjikan pendaftaran.
       if (event.registration_mode === "internal") {
-        // Formulir belum dibuat / belum berisi pertanyaan: belum ada yang bisa diisi.
-        if (!event.form || event.form.questionCount === 0) return "tanpa_pendaftaran";
-        if (cekKuota && event.form.quota !== null && event.form.responseCount >= event.form.quota) {
+        // Formulir belum dibuat / tidak punya isian sama sekali: belum ada yang bisa diisi.
+        const form = event.form;
+        if (!form || !hasFillableInternalForm(form)) return "tanpa_pendaftaran";
+        if (cekKuota && form.quota !== null && form.responseCount >= form.quota) {
           return "kuota_penuh";
         }
         return "daftar_terbuka";
       }
 
+      // Terbuka tetapi tanpa tautan yang valid -> jangan janjikan pendaftaran.
       if (!isValidRegistrationUrl(event.registration_url)) {
         return "tanpa_pendaftaran";
       }

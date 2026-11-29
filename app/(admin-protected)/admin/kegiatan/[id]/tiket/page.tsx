@@ -8,6 +8,7 @@ import { IconUsers } from "@/components/ui/Icons";
 import { requireAdmin } from "@/lib/auth/guard";
 import { getEventById } from "@/lib/data/admin";
 import { getFormByEventId } from "@/lib/data/forms";
+import { ensureExtendedFormTicketSchema } from "@/lib/db/ensure-collective-schema";
 import { formatRentangKegiatan, formatTanggal } from "@/lib/format/date";
 import { getEventTickets } from "@/lib/tickets/data";
 
@@ -19,6 +20,7 @@ export default async function TiketKegiatanPage({
   params: Promise<{ id: string }>;
 }) {
   await requireAdmin();
+  await ensureExtendedFormTicketSchema();
   const { id } = await params;
 
   const [event, form] = await Promise.all([getEventById(id), getFormByEventId(id)]);
@@ -38,18 +40,15 @@ export default async function TiketKegiatanPage({
   }
 
   const tickets = await getEventTickets(id);
-  const eventDate = formatRentangKegiatan(event.start_at, event.end_at) ?? formatTanggal(event.start_at);
-  const whatsappGroupUrl =
-    event.registration_url && /chat\.whatsapp\.com/i.test(event.registration_url)
-      ? event.registration_url
-      : null;
+  const eventDate =
+    formatRentangKegiatan(event.start_at, event.end_at) ?? formatTanggal(event.start_at);
 
   return (
     <div className="space-y-8">
       <KepalaHalamanAdmin
         eyebrow="E-Tiket & Presensi"
         judul="Daftar Tiket & Server Backup"
-        deskripsi={`Kelola presensi peserta, penukaran kupon, dan tiket cadangan untuk kegiatan “${event.title}”.`}
+        deskripsi={`Kelola presensi peserta, kontak perwakilan rombongan, penukaran kupon, dan tiket cadangan untuk kegiatan "${event.title}".`}
       />
 
       <ManajemenTiket
@@ -57,13 +56,13 @@ export default async function TiketKegiatanPage({
         eventTitle={event.title}
         eventSummary={event.summary}
         eventDate={eventDate}
+        startAt={event.start_at}
+        endAt={event.end_at}
         eventLocation={event.location}
         bannerUrl={event.cover_image_url}
-        price={event.cost_info || "Gratis"}
-        whatsappGroupUrl={whatsappGroupUrl}
+        ticketDesign={event.ticket_design}
         tickets={tickets}
       />
     </div>
   );
 }
-

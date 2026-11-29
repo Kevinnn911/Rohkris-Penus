@@ -1,12 +1,16 @@
+// File: components/admin/respons/ResponsIndividu.tsx
+
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { kelasTombolBulat } from "@/components/admin/kelasTombol";
 import { IconChevronLeft, IconChevronRight, IconDownload, IconFile } from "@/components/ui/Icons";
+import type { FormEmailStatus } from "@/lib/db/types";
+import { formatJam, formatTanggal } from "@/lib/format/date";
+import { readCollectiveFromAnswers, toWhatsappChatUrl } from "@/lib/forms/collective";
 import { answerToText, gridRows } from "@/lib/forms/display";
 import { formatUkuran } from "@/lib/forms/files";
-import { formatJam, formatTanggal } from "@/lib/format/date";
 import { type FormDefinition, type Question, type StoredAnswers, allQuestions } from "@/lib/forms/types";
-import type { FormEmailStatus } from "@/lib/db/types";
 
 type Berkas = { id: string; questionId: string; name: string; size: number; mime: string };
 
@@ -18,7 +22,7 @@ const LABEL_EMAIL: Record<FormEmailStatus, string | null> = {
 };
 
 /**
- * Tab "Per respons" — satu respons lengkap dengan navigasi sebelumnya/berikutnya.
+ * Tab "Per respons" - satu respons lengkap dengan navigasi sebelumnya/berikutnya.
  * Pertanyaan yang sudah dihapus dari formulir tetap ditampilkan dari snapshot
  * versi saat respons dikirim.
  */
@@ -51,7 +55,7 @@ export function ResponsIndividu({
     answers: StoredAnswers;
   };
   files: Berkas[];
-  aksi: React.ReactNode;
+  aksi: ReactNode;
 }) {
   const sekarang = allQuestions(definition);
   const dikenal = new Set(sekarang.map((q) => q.id));
@@ -62,6 +66,8 @@ export function ResponsIndividu({
   ];
   const peta = new Map(files.map((f) => [f.id, { id: f.id, name: f.name }]));
   const statusEmail = LABEL_EMAIL[response.emailStatus];
+  const collective = readCollectiveFromAnswers(response.answers);
+  const waUrl = collective ? toWhatsappChatUrl(collective.repPhone) : null;
 
   return (
     <article className="space-y-5">
@@ -116,7 +122,7 @@ export function ResponsIndividu({
             <div>
               <dt className="text-navy-500">Terakhir diubah peserta</dt>
               <dd className="font-medium text-navy-950">
-                {formatTanggal(response.editedAt)}, {formatJam(response.editedAt)} ({response.editCount}×)
+                {formatTanggal(response.editedAt)}, {formatJam(response.editedAt)} ({response.editCount}x)
               </dd>
             </div>
           ) : null}
@@ -131,6 +137,55 @@ export function ResponsIndividu({
         </dl>
       </div>
 
+      {collective ? (
+        <div className="rounded-card border border-navy-200/80 bg-white p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-navy-100 pb-4">
+            <div>
+              <p className="text-xs font-bold tracking-wider text-navy-500 uppercase">
+                Perwakilan Pendaftar (PJ)
+              </p>
+              <p className="mt-1 text-base font-bold text-navy-950">{collective.repName}</p>
+              <p className="text-sm text-navy-700">
+                No. WhatsApp: <span className="font-medium text-navy-950">{collective.repPhone}</span>
+                {collective.repOrg ? ` | ${collective.repOrg}` : ""}
+              </p>
+            </div>
+            {waUrl ? (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center rounded-full border border-sage-700/30 bg-sage-50 px-3.5 text-xs font-semibold text-sage-800 transition-colors hover:bg-sage-100"
+              >
+                Hubungi WA Perwakilan
+              </a>
+            ) : null}
+          </div>
+
+          <div className="mt-4">
+            <p className="text-xs font-bold tracking-wider text-navy-500 uppercase">
+              Daftar Peserta Terdaftar ({collective.participants.length} Orang)
+            </p>
+            <ol className="mt-2.5 grid gap-2 sm:grid-cols-2">
+              {collective.participants.map((p, idx) => (
+                <li
+                  key={`${idx}-${p.name}`}
+                  className="flex items-baseline gap-2.5 rounded-xl border border-navy-100 bg-navy-50/60 px-3 py-2 text-sm"
+                >
+                  <span className="font-mono text-xs font-bold text-navy-500">{idx + 1}.</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="font-semibold text-navy-950 [overflow-wrap:anywhere]">{p.name}</span>
+                    {p.note ? (
+                      <span className="ml-1.5 text-xs text-navy-600">({p.note})</span>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      ) : null}
+
       <div className="divide-y divide-navy-100 rounded-card border border-navy-200/80 bg-white px-5 sm:px-6">
         {daftar.map(({ q, dihapus }) => {
           const v = response.answers[q.id];
@@ -143,7 +198,7 @@ export function ResponsIndividu({
               </p>
               <div className="mt-1.5 text-md text-navy-950">
                 {v === undefined ? (
-                  <span className="text-navy-400">—</span>
+                  <span className="text-navy-400">-</span>
                 ) : q.kind === "file_upload" ? (
                   <ul className="space-y-2">
                     {berkas.map((f) => (
@@ -174,7 +229,9 @@ export function ResponsIndividu({
                   </dl>
                 ) : (
                   <p className="whitespace-pre-line [overflow-wrap:anywhere]">
-                    {answerToText(q, v, { previous: versionDefinition, files: peta }) || <span className="text-navy-400">—</span>}
+                    {answerToText(q, v, { previous: versionDefinition, files: peta }) || (
+                      <span className="text-navy-400">-</span>
+                    )}
                   </p>
                 )}
               </div>

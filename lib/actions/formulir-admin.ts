@@ -6,14 +6,19 @@ import { createHash } from "node:crypto";
 
 import { revalidatePath } from "next/cache";
 
+import { gagal, pesanErrorDatabase, sukses, type ActionResult } from "@/lib/actions/helpers";
 import { requireAdminForAction } from "@/lib/auth/guard";
-import { newId, transaction } from "@/lib/db";
-import type { EventFormRow, FormResponseFileRow } from "@/lib/db/types";
 import { readDefinition } from "@/lib/data/forms";
+import { newId, transaction } from "@/lib/db";
+import { ensureExtendedFormTicketSchema } from "@/lib/db/ensure-collective-schema";
+import type { EventFormRow, FormResponseFileRow } from "@/lib/db/types";
 import { countQuestions, formSettingsSchema, parseDefinition } from "@/lib/forms/definition-schema";
 import { hapusBerkasFormulir, hapusFolderFormulir } from "@/lib/forms/storage";
 import { allQuestions, type FormDefinition } from "@/lib/forms/types";
-import { gagal, pesanErrorDatabase, sukses, type ActionResult } from "@/lib/actions/helpers";
+import {
+  syncCollectiveTicketsForEventInTx,
+  syncEventTicketBenefitsInTx,
+} from "@/lib/tickets/data";
 
 /**
  * Server Action panel admin untuk formulir internal.
@@ -29,7 +34,12 @@ export type SimpanFormulirInput = {
 
 export type SimpanFormulirResult =
   | { ok: true; message: string; revision: number; version: number }
-  | { ok: false; message: string; issues?: Array<{ message: string; path: Array<string | number> }>; conflict?: boolean };
+  | {
+      ok: false;
+      message: string;
+      issues?: Array<{ message: string; path: Array<string | number> }>;
+      conflict?: boolean;
+    };
 
 /** Hash kanonik definisi: menentukan apakah isi formulir berubah (versi baru). */
 function hashDefinisi(def: FormDefinition): string {
@@ -38,8 +48,11 @@ function hashDefinisi(def: FormDefinition): string {
 
 function revalidateFormulir(eventId: string) {
   revalidatePath(`/admin/kegiatan/${eventId}`, "layout");
+  revalidatePath(`/admin/kegiatan/${eventId}/tiket`);
+  revalidatePath(`/admin/kegiatan/${eventId}/scan`);
   revalidatePath("/admin/kegiatan");
-  // Jumlah pertanyaan & kuota memengaruhi tombol "Daftar" di halaman publik.
+  revalidatePath("/admin/desain-tiket");
+  revalidatePath("/tiket/[code]", "page");
   revalidatePath("/kegiatan/[slug]", "page");
   revalidatePath("/kegiatan");
   revalidatePath("/jadwal");
@@ -73,11 +86,27 @@ export async function simpanFormulir(eventId: string, input: SimpanFormulirInput
   const adminId = auth.context.admin.id;
 
   try {
-    return await transaction(async (tx) => {
-      const ada = await tx.query<{ id: string }>("SELECT id FROM events WHERE id = ?", [eventId]);
-      if (ada.length === 0) return { ok: false, message: "Kegiatan tidak ditemukan." } as const;
+    await ensureExtendedFormTicketSchema();
 
-      const [lama] = await tx.query<EventFormRow>("SELECT * FROM event_forms WHERE event_id = ? FOR UPDATE", [eventId]);
+    const hasil = await transaction(async (tx) => {
+      const [eventRow] = await tx.query<{ id: string; slug: string }>(
+        "SELECT id, slug FROM events WHERE id = ?",
+        [eventId],
+      );
+      if (!eventRow) return { ok: false, message: "Kegiatan tidak ditemukan." } as const;
+
+      if (s.ticketDesign) {
+        await tx.execute("UPDATE events SET ticket_design = ?, updated_by = ? WHERE id = ?", [
+          s.ticketDesign,
+          adminId,
+          eventId,
+        ]);
+      }
+
+      const [lama] = await tx.query<EventFormRow>(
+        "SELECT * FROM event_forms WHERE event_id = ? FOR UPDATE",
+        [eventId],
+      );
 
       const kolom = {
         question_count: countQuestions(definition),
@@ -91,7 +120,15 @@ export async function simpanFormulir(eventId: string, input: SimpanFormulirInput
         ticket_enabled: s.ticketEnabled ? 1 : 0,
         ticket_name_question_id: s.ticketNameQuestionId ?? null,
         ticket_redemption_mode: s.ticketRedemptionMode ?? "flexible",
-        ticket_benefits_config: s.ticketBenefitsConfig ? JSON.stringify(s.ticketBenefitsConfig) : null,
+        ticket_benefits_config: JSON.stringify(s.ticketBenefitsConfig ?? []),
+        whatsapp_enabled: s.whatsappEnabled ? 1 : 0,
+        whatsapp_url: s.whatsappUrl ?? null,
+        whatsapp_message: s.whatsappMessage ?? null,
+        collective_enabled: s.collectiveEnabled ? 1 : 0,
+        collective_ticket_mode: s.collectiveTicketMode ?? "group_single",
+        collective_max_participants: s.collectiveMaxParticipants ?? 20,
+        collective_rep_phone_question_id: s.collectiveRepPhoneQuestionId ?? null,
+        collective_participants_question_id: s.collectiveParticipantsQuestionId ?? null,
       };
 
       if (!lama) {
@@ -104,13 +141,38 @@ export async function simpanFormulir(eventId: string, input: SimpanFormulirInput
              (id, event_id, definition, definition_hash, version, revision, question_count, quota,
               collect_email, limit_one_per_email, allow_edit, send_confirmation, confirmation_message,
               consent_text, ticket_enabled, ticket_name_question_id, ticket_redemption_mode,
-              ticket_benefits_config, created_by, updated_by)
-           VALUES (?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              ticket_benefits_config, whatsapp_enabled, whatsapp_url, whatsapp_message,
+              collective_enabled, collective_ticket_mode, collective_max_participants,
+              collective_rep_phone_question_id, collective_participants_question_id,
+              created_by, updated_by)
+           VALUES (?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
-            formId, eventId, json, hash, kolom.question_count, kolom.quota, kolom.collect_email,
-            kolom.limit_one_per_email, kolom.allow_edit, kolom.send_confirmation, kolom.confirmation_message,
-            kolom.consent_text, kolom.ticket_enabled, kolom.ticket_name_question_id, kolom.ticket_redemption_mode,
-            kolom.ticket_benefits_config, adminId, adminId,
+            formId,
+            eventId,
+            json,
+            hash,
+            kolom.question_count,
+            kolom.quota,
+            kolom.collect_email,
+            kolom.limit_one_per_email,
+            kolom.allow_edit,
+            kolom.send_confirmation,
+            kolom.confirmation_message,
+            kolom.consent_text,
+            kolom.ticket_enabled,
+            kolom.ticket_name_question_id,
+            kolom.ticket_redemption_mode,
+            kolom.ticket_benefits_config,
+            kolom.whatsapp_enabled,
+            kolom.whatsapp_url,
+            kolom.whatsapp_message,
+            kolom.collective_enabled,
+            kolom.collective_ticket_mode,
+            kolom.collective_max_participants,
+            kolom.collective_rep_phone_question_id,
+            kolom.collective_participants_question_id,
+            adminId,
+            adminId,
           ],
         );
         await tx.execute(
@@ -128,8 +190,6 @@ export async function simpanFormulir(eventId: string, input: SimpanFormulirInput
         } as const;
       }
 
-      // Setelah ada respons, tipe pertanyaan yang sudah ada tidak boleh diubah
-      // (jawaban lama akan menjadi tidak bermakna).
       if (lama.response_count > 0) {
         const sebelumnya = readDefinition(lama.definition);
         if (sebelumnya) {
@@ -139,7 +199,7 @@ export async function simpanFormulir(eventId: string, input: SimpanFormulirInput
             if (k && k !== q.kind) {
               return {
                 ok: false,
-                message: `Jenis pertanyaan “${q.title}” tidak bisa diubah karena sudah ada respons. Buat pertanyaan baru sebagai gantinya.`,
+                message: `Jenis pertanyaan "${q.title}" tidak bisa diubah karena sudah ada respons. Buat pertanyaan baru sebagai gantinya.`,
               } as const;
             }
           }
@@ -155,13 +215,38 @@ export async function simpanFormulir(eventId: string, input: SimpanFormulirInput
             question_count = ?, quota = ?, collect_email = ?, limit_one_per_email = ?, allow_edit = ?,
             send_confirmation = ?, confirmation_message = ?, consent_text = ?,
             ticket_enabled = ?, ticket_name_question_id = ?, ticket_redemption_mode = ?,
-            ticket_benefits_config = ?, updated_by = ?
+            ticket_benefits_config = ?, whatsapp_enabled = ?, whatsapp_url = ?, whatsapp_message = ?,
+            collective_enabled = ?, collective_ticket_mode = ?, collective_max_participants = ?,
+            collective_rep_phone_question_id = ?, collective_participants_question_id = ?,
+            updated_by = ?
           WHERE id = ?`,
         [
-          json, hash, versi, revisi, kolom.question_count, kolom.quota, kolom.collect_email,
-          kolom.limit_one_per_email, kolom.allow_edit, kolom.send_confirmation, kolom.confirmation_message,
-          kolom.consent_text, kolom.ticket_enabled, kolom.ticket_name_question_id, kolom.ticket_redemption_mode,
-          kolom.ticket_benefits_config, adminId, lama.id,
+          json,
+          hash,
+          versi,
+          revisi,
+          kolom.question_count,
+          kolom.quota,
+          kolom.collect_email,
+          kolom.limit_one_per_email,
+          kolom.allow_edit,
+          kolom.send_confirmation,
+          kolom.confirmation_message,
+          kolom.consent_text,
+          kolom.ticket_enabled,
+          kolom.ticket_name_question_id,
+          kolom.ticket_redemption_mode,
+          kolom.ticket_benefits_config,
+          kolom.whatsapp_enabled,
+          kolom.whatsapp_url,
+          kolom.whatsapp_message,
+          kolom.collective_enabled,
+          kolom.collective_ticket_mode,
+          kolom.collective_max_participants,
+          kolom.collective_rep_phone_question_id,
+          kolom.collective_participants_question_id,
+          adminId,
+          lama.id,
         ],
       );
       if (berubah) {
@@ -170,11 +255,31 @@ export async function simpanFormulir(eventId: string, input: SimpanFormulirInput
           [lama.id, versi, json, adminId],
         );
       }
+
+      // Sinkronkan perubahan Mode Kolektif (perwakilan, daftar peserta lama/baru, jumlah peserta)
+      await syncCollectiveTicketsForEventInTx(tx, {
+        eventId,
+        eventSlug: eventRow.slug,
+        formId: lama.id,
+        definition,
+        ticketEnabled: s.ticketEnabled,
+        ticketNameQuestionId: s.ticketNameQuestionId ?? null,
+        collectiveEnabled: s.collectiveEnabled,
+        collectiveTicketMode: s.collectiveTicketMode,
+        collectiveRepPhoneQuestionId: s.collectiveRepPhoneQuestionId,
+        collectiveParticipantsQuestionId: s.collectiveParticipantsQuestionId,
+        benefits: s.ticketBenefitsConfig ?? [],
+        makeId: newId,
+      });
+
+      // Sinkronkan konfigurasi kupon terbaru ke seluruh tiket yang telah terbit
+      await syncEventTicketBenefitsInTx(tx, eventId, s.ticketBenefitsConfig ?? [], newId);
+
       return { ok: true, message: "Formulir disimpan.", revision: revisi, version: versi } as const;
-    }).then((hasil) => {
-      if (hasil.ok) revalidateFormulir(eventId);
-      return hasil;
     });
+
+    if (hasil.ok) revalidateFormulir(eventId);
+    return hasil;
   } catch (error) {
     return { ok: false, message: pesanErrorDatabase(error) };
   }
@@ -186,6 +291,8 @@ export async function hapusRespons(eventId: string, responseId: string): Promise
   if (!auth.ok) return gagal(auth.message);
 
   try {
+    await ensureExtendedFormTicketSchema();
+
     const hasil = await transaction(async (tx) => {
       const [form] = await tx.query<Pick<EventFormRow, "id">>(
         "SELECT id FROM event_forms WHERE event_id = ? FOR UPDATE",
@@ -241,10 +348,13 @@ export async function hapusSemuaRespons(eventId: string): Promise<ActionResult> 
   return sukses("Semua respons dihapus.");
 }
 
-/** Menyelaraskan response_count dengan isi tabel (memperbaiki selisih bila ada). */
-async function hitungUlang(tx: { execute(sql: string, params?: ReadonlyArray<unknown>): Promise<number> }, formId: string) {
+/** Menyelaraskan response_count dengan total kepala peserta di form_responses. */
+async function hitungUlang(
+  tx: { execute(sql: string, params?: ReadonlyArray<unknown>): Promise<number> },
+  formId: string,
+) {
   await tx.execute(
-    "UPDATE event_forms SET response_count = (SELECT COUNT(*) FROM form_responses WHERE form_id = ?) WHERE id = ?",
+    "UPDATE event_forms SET response_count = (SELECT COALESCE(SUM(participant_count), 0) FROM form_responses WHERE form_id = ?) WHERE id = ?",
     [formId, formId],
   );
 }

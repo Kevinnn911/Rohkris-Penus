@@ -6,7 +6,9 @@ import { requireAdmin } from "@/lib/auth/guard";
 import { getEventById } from "@/lib/data/admin";
 import { getFormByEventId, readDefinition, settingsFromRow } from "@/lib/data/forms";
 import { isEmailConfigured } from "@/lib/email/mailer";
+import { DEFAULT_FORM_SETTINGS } from "@/lib/forms/definition-schema";
 import { allQuestions } from "@/lib/forms/types";
+import { normalizeTicketDesign } from "@/lib/tickets/designs";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +37,14 @@ export default async function FormulirKegiatanPage({ params }: { params: Promise
         eventId={id}
         eventSlug={event.slug}
         initialDefinition={definition}
-        initialSettings={form ? settingsFromRow(form) : null}
+        initialSettings={
+          form
+            ? settingsFromRow(form, event.ticket_design)
+            : {
+                ...DEFAULT_FORM_SETTINGS,
+                ticketDesign: normalizeTicketDesign(event.ticket_design),
+              }
+        }
         revision={form?.revision ?? 0}
         responseCount={form?.response_count ?? 0}
         lockedIds={lockedIds}

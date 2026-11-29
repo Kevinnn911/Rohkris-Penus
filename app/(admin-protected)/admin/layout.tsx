@@ -13,6 +13,7 @@ import {
   IconNewspaper,
   IconSettings,
   IconShield,
+  IconTicket,
 } from "@/components/ui/Icons";
 import { keluar } from "@/lib/actions/auth";
 import { requireAdmin } from "@/lib/auth/guard";
@@ -26,6 +27,7 @@ export const metadata: Metadata = {
 const MENU = [
   { href: "/admin", label: "Dashboard", exact: true, Icon: IconGrid },
   { href: "/admin/kegiatan", label: "Kegiatan", exact: false, Icon: IconCalendar },
+  { href: "/admin/desain-tiket", label: "Desain Tiket", exact: false, Icon: IconTicket },
   { href: "/admin/galeri", label: "Dokumentasi", exact: false, Icon: IconImage },
   { href: "/admin/berita", label: "Berita", exact: false, Icon: IconNewspaper },
   { href: "/admin/pengumuman", label: "Pengumuman", exact: false, Icon: IconMegaphone },

@@ -1,7 +1,7 @@
 // File: lib/db/types.ts
 
 /**
- * Tipe baris database — dibuat manual agar selaras dengan database/schema.sql.
+ * Tipe baris database - dibuat manual agar selaras dengan database/schema.sql.
  *
  * Kolom waktu dikembalikan lapisan lib/db sebagai string ISO UTC
  * (contoh "2026-10-19T02:24:58.120Z") dan boolean sebagai true/false.
@@ -15,6 +15,7 @@ export type EventMode = "offline" | "online" | "hybrid" | "tbd";
 export type RegistrationStatus = "not_open" | "open" | "closed" | "external_only";
 /** Sumber formulir pendaftaran: tautan luar (Google Form) atau formulir internal. */
 export type RegistrationMode = "external" | "internal";
+export type TicketDesignId = "classic" | "natal";
 export type MediaType = "image" | "video" | "document";
 
 export const EVENT_CATEGORIES = [
@@ -58,6 +59,7 @@ export type EventRow = {
   registration_close_at: string | null;
   registration_status: RegistrationStatus;
   registration_mode: RegistrationMode;
+  ticket_design?: TicketDesignId;
   cost_info: string | null;
   dress_code: string | null;
   participant_rules: string | null;
@@ -126,7 +128,7 @@ export type SiteSettingRow = {
 }
 
 /**
- * Pengaturan situs sebagai peta key → value.
+ * Pengaturan situs sebagai peta key -> value.
  *
  * Didefinisikan di sini (bukan di lib/data/public.ts yang "server-only")
  * agar Client Component dapat mengimpor tipenya tanpa menyentuh modul server.
@@ -156,6 +158,14 @@ export type EventFormRow = {
   ticket_name_question_id: string | null;
   ticket_redemption_mode: "flexible" | "all_in_one";
   ticket_benefits_config: string | null;
+  whatsapp_enabled?: boolean | number;
+  whatsapp_url?: string | null;
+  whatsapp_message?: string | null;
+  collective_enabled?: boolean | number;
+  collective_ticket_mode?: "group_single" | "per_participant";
+  collective_max_participants?: number;
+  collective_rep_phone_question_id?: string | null;
+  collective_participants_question_id?: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -175,6 +185,7 @@ export type FormResponseRow = {
   id: string;
   form_id: string;
   form_version: number;
+  participant_count?: number;
   respondent_email: string | null;
   email_norm: string | null;
   dedupe_key: string | null;
@@ -205,7 +216,7 @@ export type FormResponseFileRow = {
  * kegiatan bermode internal; null bila belum dibuat / mode eksternal).
  */
 export type EventWithForm = EventRow & {
-  form?: { questionCount: number; quota: number | null; responseCount: number } | null;
+  form?: { questionCount: number; quota: number | null; responseCount: number; collectiveEnabled?: boolean } | null;
 };
 
 export type CheckinStatus = "unattended" | "attended";
@@ -223,6 +234,9 @@ export type EventTicketRow = {
   ticket_code: string;
   attendee_name: string;
   attendee_email: string | null;
+  representative_name?: string | null;
+  representative_phone?: string | null;
+  participant_count?: number;
   checkin_status: CheckinStatus;
   checkin_at: string | null;
   checked_in_by: string | null;
@@ -230,11 +244,25 @@ export type EventTicketRow = {
   updated_at: string;
 };
 
+export type TicketParticipantRow = {
+  id: string;
+  ticket_id: string;
+  sort_order: number;
+  participant_name: string;
+  participant_note: string | null;
+  checkin_status: CheckinStatus;
+  checkin_at: string | null;
+  checked_in_by: string | null;
+  created_at: string;
+};
+
 export type TicketBenefitRow = {
   id: string;
   ticket_id: string;
   benefit_key: string;
   benefit_name: string;
+  total_qty?: number;
+  claimed_qty?: number;
   status: BenefitStatus;
   claimed_at: string | null;
   claimed_by: string | null;
@@ -243,6 +271,7 @@ export type TicketBenefitRow = {
 
 export type TicketWithBenefits = EventTicketRow & {
   benefits: TicketBenefitRow[];
+  participants?: TicketParticipantRow[];
   checked_in_by_name?: string | null;
   attendee_phone?: string | null;
   attendee_org?: string | null;

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { query, queryOne } from "@/lib/db";
+import { ensureExtendedFormTicketSchema } from "@/lib/db/ensure-collective-schema";
 import { lampirkanFormulir } from "@/lib/data/forms";
 import type {
   AdminUser,
@@ -29,15 +30,18 @@ async function aman<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
 }
 
 export async function getSemuaEvent(): Promise<EventWithForm[]> {
-  const events = await aman(
-    () => query<EventRow>("SELECT * FROM events ORDER BY start_at IS NULL, start_at DESC"),
-    [],
-  );
+  const events = await aman(async () => {
+    await ensureExtendedFormTicketSchema();
+    return query<EventRow>("SELECT * FROM events ORDER BY start_at IS NULL, start_at DESC");
+  }, []);
   return lampirkanFormulir(events);
 }
 
 export async function getEventById(id: string): Promise<EventRow | null> {
-  return aman(() => queryOne<EventRow>("SELECT * FROM events WHERE id = ?", [id]), null);
+  return aman(async () => {
+    await ensureExtendedFormTicketSchema();
+    return queryOne<EventRow>("SELECT * FROM events WHERE id = ?", [id]);
+  }, null);
 }
 
 export async function getSemuaBerita(): Promise<NewsPostRow[]> {

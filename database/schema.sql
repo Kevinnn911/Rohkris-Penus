@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS events (
   registration_status   ENUM('not_open','open','closed','external_only') NOT NULL DEFAULT 'not_open',
   -- external = tautan luar (Google Form); internal = formulir buatan panel admin.
   registration_mode     ENUM('external','internal') NOT NULL DEFAULT 'external',
+  ticket_design         VARCHAR(64)  NOT NULL DEFAULT 'classic',
   cost_info             TEXT NULL,
   dress_code            TEXT NULL,
   participant_rules     TEXT NULL,
@@ -250,7 +251,7 @@ CREATE TABLE IF NOT EXISTS event_forms (
   quota                INT UNSIGNED      NULL,
   collect_email        TINYINT(1)        NOT NULL DEFAULT 1,
   limit_one_per_email  TINYINT(1)        NOT NULL DEFAULT 0,
-  allow_edit           TINYINT(1)        NOT NULL DEFAULT 1,
+  allow_edit           TINYINT(1)        NOT NULL DEFAULT 0,
   send_confirmation    TINYINT(1)        NOT NULL DEFAULT 0,
   confirmation_message VARCHAR(2000)     NULL,
   consent_text         VARCHAR(1000)     NULL,
@@ -258,6 +259,14 @@ CREATE TABLE IF NOT EXISTS event_forms (
   ticket_name_question_id VARCHAR(16)    NULL,
   ticket_redemption_mode ENUM('flexible','all_in_one') NOT NULL DEFAULT 'flexible',
   ticket_benefits_config TEXT            NULL,
+  whatsapp_enabled     TINYINT(1)        NOT NULL DEFAULT 0,
+  whatsapp_url         VARCHAR(500)      NULL,
+  whatsapp_message     VARCHAR(500)      NULL,
+  collective_enabled   TINYINT(1)        NOT NULL DEFAULT 0,
+  collective_ticket_mode ENUM('group_single','per_participant') NOT NULL DEFAULT 'group_single',
+  collective_max_participants SMALLINT UNSIGNED NOT NULL DEFAULT 20,
+  collective_rep_phone_question_id VARCHAR(16) NULL,
+  collective_participants_question_id VARCHAR(16) NULL,
   created_by           CHAR(36)          NULL,
   updated_by           CHAR(36)          NULL,
   created_at           DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -304,6 +313,7 @@ CREATE TABLE IF NOT EXISTS form_responses (
   id               CHAR(36)          NOT NULL,
   form_id          CHAR(36)          NOT NULL,
   form_version     INT UNSIGNED      NOT NULL,
+  participant_count INT UNSIGNED     NOT NULL DEFAULT 1,
   respondent_email VARCHAR(254)      NULL,
   email_norm       VARCHAR(254)      NULL,
   dedupe_key       VARCHAR(254)      NULL,
@@ -329,25 +339,47 @@ CREATE TABLE IF NOT EXISTS form_responses (
 -- event_tickets — tiket presensi dan induk penukaran kupon peserta
 -- ----------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS event_tickets (
-  id               CHAR(36)          NOT NULL,
-  response_id      CHAR(36)          NOT NULL,
-  event_id         CHAR(36)          NOT NULL,
-  ticket_code      VARCHAR(32)       NOT NULL,
-  attendee_name    VARCHAR(120)      NOT NULL,
-  attendee_email   VARCHAR(254)      NULL,
-  checkin_status   ENUM('unattended','attended') NOT NULL DEFAULT 'unattended',
-  checkin_at       DATETIME(3)       NULL,
-  checked_in_by    CHAR(36)          NULL,
-  created_at       DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  updated_at       DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  id                   CHAR(36)          NOT NULL,
+  response_id          CHAR(36)          NOT NULL,
+  event_id             CHAR(36)          NOT NULL,
+  ticket_code          VARCHAR(32)       NOT NULL,
+  attendee_name        VARCHAR(120)      NOT NULL,
+  attendee_email       VARCHAR(254)      NULL,
+  representative_name  VARCHAR(120)      NULL,
+  representative_phone VARCHAR(40)       NULL,
+  participant_count    SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  checkin_status       ENUM('unattended','attended') NOT NULL DEFAULT 'unattended',
+  checkin_at           DATETIME(3)       NULL,
+  checked_in_by        CHAR(36)          NULL,
+  created_at           DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at           DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
-  UNIQUE KEY event_tickets_response_uq (response_id),
+  KEY event_tickets_response_idx (response_id),
   UNIQUE KEY event_tickets_code_uq (ticket_code),
   KEY event_tickets_event_idx (event_id, checkin_status),
   KEY event_tickets_name_idx (event_id, attendee_name),
   CONSTRAINT event_tickets_response_fk FOREIGN KEY (response_id) REFERENCES form_responses (id) ON DELETE CASCADE,
   CONSTRAINT event_tickets_event_fk FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
   CONSTRAINT event_tickets_admin_fk FOREIGN KEY (checked_in_by) REFERENCES admin_users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------
+-- ticket_participants — daftar anggota pada tiket rombongan
+-- ----------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS ticket_participants (
+  id               CHAR(36)          NOT NULL,
+  ticket_id        CHAR(36)          NOT NULL,
+  sort_order       SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  participant_name VARCHAR(120)      NOT NULL,
+  participant_note VARCHAR(120)      NULL,
+  checkin_status   ENUM('unattended','attended') NOT NULL DEFAULT 'unattended',
+  checkin_at       DATETIME(3)       NULL,
+  checked_in_by    CHAR(36)          NULL,
+  created_at       DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  KEY ticket_participants_ticket_idx (ticket_id, sort_order),
+  CONSTRAINT ticket_participants_ticket_fk FOREIGN KEY (ticket_id) REFERENCES event_tickets (id) ON DELETE CASCADE,
+  CONSTRAINT ticket_participants_admin_fk FOREIGN KEY (checked_in_by) REFERENCES admin_users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------
@@ -358,6 +390,8 @@ CREATE TABLE IF NOT EXISTS ticket_benefits (
   ticket_id    CHAR(36)          NOT NULL,
   benefit_key  VARCHAR(64)       NOT NULL,
   benefit_name VARCHAR(100)      NOT NULL,
+  total_qty    SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  claimed_qty  SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   status       ENUM('unclaimed','claimed') NOT NULL DEFAULT 'unclaimed',
   claimed_at   DATETIME(3)       NULL,
   claimed_by   CHAR(36)          NULL,

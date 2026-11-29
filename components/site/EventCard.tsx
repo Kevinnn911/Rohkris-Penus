@@ -12,13 +12,6 @@ import { formatRentangKegiatan } from "@/lib/format/date";
 import type { EventWithForm } from "@/lib/db/types";
 import { perluTanpaOptimasi } from "@/lib/images";
 
-/**
- * Kartu kegiatan.
- *
- * Kartu TIDAK pernah memuat tombol daftar — hanya "Lihat Detail" (PRD §FR-02).
- * Keputusan menampilkan CTA pendaftaran ada di halaman detail, memakai
- * logika tunggal di lib/events/status.ts.
- */
 export function EventCard({ event }: { event: EventWithForm }) {
   const waktu = formatRentangKegiatan(event.start_at, event.end_at);
   const statusPendaftaran = getRegistrationLabel(getRegistrationState(event));
@@ -37,7 +30,7 @@ export function EventCard({ event }: { event: EventWithForm }) {
             className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
           />
         ) : (
-          // Placeholder saat poster belum diunggah — tetap rapi, bukan gambar rusak.
+         
           <div className="flex h-full flex-col items-center justify-center gap-3 bg-mist">
             <KategoriIcon className="size-14 text-navy-950/80" strokeWidth={1.2} />
             <span className="text-xs text-navy-600">Poster belum tersedia</span>

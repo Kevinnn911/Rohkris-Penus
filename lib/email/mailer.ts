@@ -2,9 +2,11 @@
 
 import "server-only";
 
+import { existsSync } from "node:fs";
+
 import nodemailer, { type Transporter } from "nodemailer";
 
-import { getMailConfig } from "@/lib/env";
+import { getMailConfig, type MailConfig } from "@/lib/env";
 
 /**
  * Pengirim email (konfirmasi formulir internal & e-tiket).
@@ -23,7 +25,7 @@ export function isEmailConfigured(): boolean {
   return getMailConfig() !== null;
 }
 
-function transporter(): { transporter: Transporter; from: string } | null {
+function transporter(): { transporter: Transporter; from: string; config: MailConfig } | null {
   const config = getMailConfig();
   if (!config) return null;
   const kunci = JSON.stringify(config);
@@ -42,7 +44,7 @@ function transporter(): { transporter: Transporter; from: string } | null {
           });
     cache = { kunci, transporter: t };
   }
-  return { transporter: cache.transporter, from: config.from };
+  return { transporter: cache.transporter, from: config.from, config };
 }
 
 export type EmailAttachment = {
@@ -63,19 +65,37 @@ export async function sendEmail(input: {
 }): Promise<boolean> {
   const t = transporter();
   if (!t) return false;
+  const mailPayload = {
+    from: t.from,
+    to: input.to,
+    subject: input.subject,
+    text: input.text,
+    html: input.html,
+    replyTo: input.replyTo || undefined,
+    attachments: input.attachments,
+  };
   try {
-    await t.transporter.sendMail({
-      from: t.from,
-      to: input.to,
-      subject: input.subject,
-      text: input.text,
-      html: input.html,
-      replyTo: input.replyTo || undefined,
-      attachments: input.attachments,
-    });
+    await t.transporter.sendMail(mailPayload);
     return true;
   } catch (error) {
-    console.error("Gagal mengirim email:", (error as Error).message);
+    console.error("Gagal mengirim email via transport utama:", (error as Error).message);
+    if (
+      t.config.transport === "smtp" &&
+      process.platform !== "win32" &&
+      existsSync("/usr/sbin/sendmail")
+    ) {
+      try {
+        const fallback = nodemailer.createTransport({
+          sendmail: true,
+          newline: "unix",
+          path: "/usr/sbin/sendmail",
+        });
+        await fallback.sendMail(mailPayload);
+        return true;
+      } catch (fallbackErr) {
+        console.error("Gagal mengirim email via fallback sendmail:", (fallbackErr as Error).message);
+      }
+    }
     return false;
   }
 }

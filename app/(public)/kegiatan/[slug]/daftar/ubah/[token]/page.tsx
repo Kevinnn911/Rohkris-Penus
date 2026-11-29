@@ -1,3 +1,5 @@
+// File: app/(public)/kegiatan/[slug]/daftar/ubah/[token]/page.tsx
+
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -6,9 +8,16 @@ import { PageHeader } from "@/components/site/PageHeader";
 import { ButtonLink } from "@/components/ui/Button";
 import { IconArrowLeft } from "@/components/ui/Icons";
 import { ubahJawaban } from "@/lib/actions/formulir-publik";
-import { buatTokenFormulir, dataUntukUbah, getFormByEventId, readDefinition, summaryFromRow } from "@/lib/data/forms";
+import {
+  buatTokenFormulir,
+  dataUntukUbah,
+  getFormByEventId,
+  readDefinition,
+  summaryFromRow,
+} from "@/lib/data/forms";
 import { getEventBySlug } from "@/lib/data/public";
 import { canEditResponse } from "@/lib/events/status";
+import { readCollectiveFromAnswers } from "@/lib/forms/collective";
 import type { Answers } from "@/lib/forms/types";
 
 export const dynamic = "force-dynamic";
@@ -54,9 +63,11 @@ export default async function UbahJawabanPage({
     return (
       <>
         {header}
-        <div className="mx-auto max-w-2xl px-4 pb-8 pt-12 sm:px-6">
+        <div className="mx-auto max-w-2xl px-4 pt-12 pb-8 sm:px-6">
           <div className="rounded-panel border border-navy-200/80 bg-white px-6 py-10 text-center">
-            <h2 className="text-xl font-semibold tracking-heading text-navy-950">Jawaban tidak dapat diubah lagi</h2>
+            <h2 className="text-xl font-semibold tracking-heading text-navy-950">
+              Jawaban tidak dapat diubah lagi
+            </h2>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-navy-600">
               Masa pendaftaran sudah berakhir atau panitia menonaktifkan perubahan jawaban. Hubungi panitia bila ada
               data yang perlu dikoreksi.
@@ -75,9 +86,14 @@ export default async function UbahJawabanPage({
 
   // Berkas tersimpan dikelompokkan per pertanyaan untuk ditampilkan & dipertahankan.
   const berkas: Record<string, Array<{ id: string; name: string; size: number }>> = {};
-  for (const f of data.files) (berkas[f.questionId] ??= []).push({ id: f.id, name: f.name, size: f.size });
-  const { _path: _diabaikan, ...jawaban } = data.answers;
-  void _diabaikan;
+  for (const f of data.files) {
+    (berkas[f.questionId] ??= []).push({ id: f.id, name: f.name, size: f.size });
+  }
+
+  const initialCollective = readCollectiveFromAnswers(data.answers);
+  const { _path: _diabaikanPath, _collective: _diabaikanKolektif, ...jawaban } = data.answers;
+  void _diabaikanPath;
+  void _diabaikanKolektif;
 
   async function simpan(formData: FormData) {
     "use server";
@@ -87,12 +103,16 @@ export default async function UbahJawabanPage({
   return (
     <>
       {header}
-      <div className="mx-auto max-w-2xl px-4 pb-8 pt-10 sm:px-6 sm:pt-12">
+      <div className="mx-auto max-w-4xl px-4 pt-10 pb-8 sm:px-6 sm:pt-12">
         <FormulirPublik
           definition={definition}
           token={tokenForm}
           collectEmail={form.collect_email}
           consentText={form.consent_text}
+          collectiveEnabled={Boolean(form.collective_enabled)}
+          collectiveTicketMode={form.collective_ticket_mode ?? "group_single"}
+          collectiveMaxParticipants={form.collective_max_participants ?? 20}
+          initialCollective={initialCollective}
           onSubmit={simpan}
           initialAnswers={jawaban as Answers}
           initialEmail={data.email ?? ""}

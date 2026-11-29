@@ -15,6 +15,8 @@ import { fromDatetimeLocalValue } from "@/lib/format/date";
 import { hapusFolderFormulir } from "@/lib/forms/storage";
 import { hapusBerkasJikaTakTerpakai } from "@/lib/uploads";
 import { buildInsert, buildUpdate, execute, newId, nowDb, queryOne } from "@/lib/db";
+import { ensureExtendedFormTicketSchema } from "@/lib/db/ensure-collective-schema";
+import { getTicketDesignMeta, isValidTicketDesignId } from "@/lib/tickets/designs";
 import { eventFormSchema } from "@/lib/validation/schemas";
 
 /**
@@ -42,6 +44,7 @@ function ambilData(formData: FormData) {
     registration_close_at: String(formData.get("registration_close_at") ?? ""),
     registration_status: String(formData.get("registration_status") ?? "not_open"),
     registration_mode: String(formData.get("registration_mode") ?? "external"),
+    ticket_design: String(formData.get("ticket_design") ?? "classic"),
     cost_info: String(formData.get("cost_info") ?? ""),
     dress_code: String(formData.get("dress_code") ?? ""),
     participant_rules: String(formData.get("participant_rules") ?? ""),
@@ -70,6 +73,7 @@ function keBarisDatabase(parsed: z.output<typeof eventFormSchema>) {
     registration_close_at: fromDatetimeLocalValue(parsed.registration_close_at),
     registration_status: parsed.registration_status,
     registration_mode: parsed.registration_mode,
+    ticket_design: parsed.ticket_design,
     cost_info: parsed.cost_info,
     dress_code: parsed.dress_code,
     participant_rules: parsed.participant_rules,
@@ -97,6 +101,7 @@ export async function buatEvent(
   const id = newId();
 
   try {
+    await ensureExtendedFormTicketSchema();
     const { sql, params } = buildInsert("events", {
       id,
       ...baris,
@@ -144,6 +149,7 @@ export async function perbaruiEvent(
     ))?.url ?? null;
 
   try {
+    await ensureExtendedFormTicketSchema();
     const publishedAt = await tentukanPublishedAt(id, baris.status);
     const { sql, params } = buildUpdate(
       "events",
@@ -215,6 +221,50 @@ export async function ubahUnggulanEvent(id: string, unggulan: boolean): Promise<
   return sukses(
     unggulan ? "Kegiatan ditandai sebagai unggulan." : "Kegiatan dilepas dari unggulan.",
   );
+}
+
+/**
+ * Menerapkan desain tiket ke suatu kegiatan langsung dari panel Desain Tiket.
+ */
+export async function terapkanDesainTiketEvent(
+  eventId: string,
+  ticketDesign: string,
+): Promise<ActionResult> {
+  const auth = await requireAdminForAction();
+  if (!auth.ok) return gagal(auth.message);
+
+  if (!eventId || !eventId.trim()) {
+    return gagal("Pilih kegiatan terlebih dahulu.");
+  }
+
+  if (!isValidTicketDesignId(ticketDesign)) {
+    return gagal("Pilihan desain tiket tidak dikenali.");
+  }
+
+  try {
+    await ensureExtendedFormTicketSchema();
+    const eventRow = await queryOne<{ id: string; title: string }>(
+      "SELECT id, title FROM events WHERE id = ? LIMIT 1",
+      [eventId],
+    );
+    if (!eventRow) {
+      return gagal("Kegiatan tidak ditemukan.");
+    }
+
+    await execute("UPDATE events SET ticket_design = ?, updated_by = ? WHERE id = ?", [
+      ticketDesign,
+      auth.context.admin.id,
+      eventId,
+    ]);
+
+    const designMeta = getTicketDesignMeta(ticketDesign);
+    revalidateKonten("event");
+    return sukses(
+      `Desain "${designMeta.name}" berhasil diterapkan ke kegiatan "${eventRow.title}".`,
+    );
+  } catch (error) {
+    return gagal(pesanErrorDatabase(error));
+  }
 }
 
 /** Id formulir internal kegiatan; null bila tidak ada atau tabel belum dimigrasi. */

@@ -1,10 +1,12 @@
+// File: app/(admin-protected)/admin/kegiatan/[id]/respons/page.tsx
+
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { KepalaHalamanAdmin, KosongAdmin } from "@/components/admin/Fields";
 import { AksiRespons, HapusSemuaRespons } from "@/components/admin/respons/AksiRespons";
-import { RingkasanRespons } from "@/components/admin/respons/RingkasanRespons";
 import { ResponsIndividu } from "@/components/admin/respons/ResponsIndividu";
+import { RingkasanRespons } from "@/components/admin/respons/RingkasanRespons";
 import { buttonClasses } from "@/components/ui/Button";
 import { IconChart, IconDownload, IconList, IconUsers } from "@/components/ui/Icons";
 import { requireAdmin } from "@/lib/auth/guard";
@@ -58,9 +60,18 @@ export default async function ResponsPage({
   ]);
   const responses = rows.map((r) => ({ row: r, answers: readAnswers(r.answers) }));
   const total = responses.length;
+  const totalPeserta = rows.reduce(
+    (sum, r) => sum + Math.max(1, Number(r.participant_count ?? 1)),
+    0,
+  );
   const dasar = `/admin/kegiatan/${id}/respons`;
 
-  const kuota = form.quota !== null ? ` dari kuota ${form.quota}` : "";
+  const kuota = form.quota !== null ? ` dari kuota ${form.quota} peserta` : "";
+  const judulHalaman =
+    Boolean(form.collective_enabled) || totalPeserta !== total
+      ? `${total} kiriman (${totalPeserta} peserta)`
+      : `${total} respons`;
+
   const aksi =
     total > 0 ? (
       <div className="flex flex-wrap gap-2">
@@ -79,7 +90,7 @@ export default async function ResponsPage({
     <div className="space-y-8">
       <KepalaHalamanAdmin
         eyebrow="Formulir internal"
-        judul={`${total} respons`}
+        judul={judulHalaman}
         deskripsi={`${event.title}${kuota}.`}
         aksi={aksi}
       />

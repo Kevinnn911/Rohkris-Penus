@@ -3,6 +3,7 @@
 import "server-only";
 
 import { query, queryOne } from "@/lib/db";
+import { ensureExtendedFormTicketSchema } from "@/lib/db/ensure-collective-schema";
 import type {
   EventFormRow,
   EventFormVersionRow,
@@ -11,11 +12,13 @@ import type {
   FormResponseRow,
 } from "@/lib/db/types";
 import { getAdminSecretKey, isDatabaseConfigured } from "@/lib/env";
-import { EDIT_TOKEN_PATTERN, deriveFormSecret, hashEditToken, signFormToken } from "@/lib/forms/token";
-import { parseDefinition } from "@/lib/forms/definition-schema";
 import type { InternalFormSummary } from "@/lib/events/status";
+import { COLLECTIVE_DEFAULT_MAX_PARTICIPANTS } from "@/lib/forms/collective";
+import { parseDefinition } from "@/lib/forms/definition-schema";
+import { EDIT_TOKEN_PATTERN, deriveFormSecret, hashEditToken, signFormToken } from "@/lib/forms/token";
 import type { FormDefinition, FormSettings, StoredAnswers } from "@/lib/forms/types";
 import { parseBenefitsConfig } from "@/lib/tickets/data";
+import { normalizeTicketDesign } from "@/lib/tickets/designs";
 
 /**
  * Query formulir internal.
@@ -49,7 +52,10 @@ export function readAnswers(raw: string | null | undefined): StoredAnswers {
   }
 }
 
-export function settingsFromRow(row: EventFormRow): FormSettings {
+export function settingsFromRow(
+  row: EventFormRow,
+  eventTicketDesign?: string | null,
+): FormSettings {
   return {
     quota: row.quota,
     collectEmail: Boolean(row.collect_email),
@@ -59,19 +65,39 @@ export function settingsFromRow(row: EventFormRow): FormSettings {
     confirmationMessage: row.confirmation_message,
     consentText: row.consent_text,
     ticketEnabled: row.ticket_enabled === undefined ? true : Boolean(row.ticket_enabled),
+    ticketDesign: normalizeTicketDesign(eventTicketDesign),
     ticketNameQuestionId: row.ticket_name_question_id ?? null,
     ticketRedemptionMode: row.ticket_redemption_mode ?? "flexible",
     ticketBenefitsConfig: parseBenefitsConfig(row.ticket_benefits_config),
+    whatsappEnabled: Boolean(row.whatsapp_enabled),
+    whatsappUrl: row.whatsapp_url ?? null,
+    whatsappMessage: row.whatsapp_message ?? null,
+    collectiveEnabled: Boolean(row.collective_enabled),
+    collectiveTicketMode: row.collective_ticket_mode ?? "group_single",
+    collectiveMaxParticipants:
+      row.collective_max_participants && row.collective_max_participants > 0
+        ? row.collective_max_participants
+        : COLLECTIVE_DEFAULT_MAX_PARTICIPANTS,
+    collectiveRepPhoneQuestionId: row.collective_rep_phone_question_id ?? null,
+    collectiveParticipantsQuestionId: row.collective_participants_question_id ?? null,
   };
 }
 
-export function summaryFromRow(row: Pick<EventFormRow, "question_count" | "quota" | "response_count">): InternalFormSummary {
-  return { questionCount: row.question_count, quota: row.quota, responseCount: row.response_count };
+type SummarySourceRow = Pick<EventFormRow, "question_count" | "quota" | "response_count" | "collective_enabled">;
+
+export function summaryFromRow(row: SummarySourceRow): InternalFormSummary {
+  return {
+    questionCount: Number(row.question_count ?? 0),
+    quota: row.quota,
+    responseCount: Number(row.response_count ?? 0),
+    collectiveEnabled: Boolean(row.collective_enabled),
+  };
 }
 
 export async function getFormByEventId(eventId: string): Promise<EventFormRow | null> {
   if (!isDatabaseConfigured()) return null;
   try {
+    await ensureExtendedFormTicketSchema();
     return await queryOne<EventFormRow>("SELECT * FROM event_forms WHERE event_id = ?", [eventId]);
   } catch (error) {
     console.error("Query formulir gagal:", (error as Error).message);
@@ -90,15 +116,28 @@ export async function lampirkanFormulir<T extends Pick<EventRow, "id" | "registr
   const internal = events.filter((e) => e.registration_mode === "internal").map((e) => e.id);
   const peta = new Map<string, InternalFormSummary>();
   if (internal.length > 0 && isDatabaseConfigured()) {
+    const placeholders = internal.map(() => "?").join(", ");
     try {
-      const rows = await query<Pick<EventFormRow, "event_id" | "question_count" | "quota" | "response_count">>(
-        `SELECT event_id, question_count, quota, response_count FROM event_forms
-          WHERE event_id IN (${internal.map(() => "?").join(", ")})`,
+      await ensureExtendedFormTicketSchema();
+      const rows = await query<Pick<EventFormRow, "event_id"> & SummarySourceRow>(
+        `SELECT event_id, question_count, quota, response_count, collective_enabled FROM event_forms
+          WHERE event_id IN (${placeholders})`,
         internal,
       );
       for (const row of rows) peta.set(row.event_id, summaryFromRow(row));
     } catch (error) {
+      // Cadangan untuk database yang belum memiliki kolom collective_enabled.
       console.error("Query ringkasan formulir gagal:", (error as Error).message);
+      try {
+        const rows = await query<Pick<EventFormRow, "event_id" | "question_count" | "quota" | "response_count">>(
+          `SELECT event_id, question_count, quota, response_count FROM event_forms
+            WHERE event_id IN (${placeholders})`,
+          internal,
+        );
+        for (const row of rows) peta.set(row.event_id, summaryFromRow(row));
+      } catch (fallbackError) {
+        console.error("Query ringkasan formulir cadangan gagal:", (fallbackError as Error).message);
+      }
     }
   }
   return events.map((e) => ({ ...e, form: peta.get(e.id) ?? null }));

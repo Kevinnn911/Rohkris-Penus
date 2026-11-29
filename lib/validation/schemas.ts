@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { EVENT_CATEGORIES } from "@/lib/db/types";
+import { TICKET_DESIGN_IDS } from "@/lib/tickets/designs";
 
 /**
  * Skema validasi dipakai bersama oleh form (client) dan Server Action (server).
@@ -111,6 +112,9 @@ export const eventFormSchema = z
     registration_mode: z
       .enum(["external", "internal"], { error: "Pilih jenis formulir pendaftaran." })
       .default("external"),
+    ticket_design: z
+      .enum(TICKET_DESIGN_IDS, { error: "Pilih desain tiket kegiatan." })
+      .default("classic"),
     cost_info: optionalText(500, "Informasi biaya"),
     dress_code: optionalText(300, "Dress code"),
     participant_rules: optionalText(2000, "Ketentuan peserta"),

@@ -619,15 +619,386 @@
   - Paket `rohkris-build.zip` siap diunggah langsung ke folder aplikasi mandiri (`/home/<akun>/rohkris`) di cPanel dengan jaminan isolasi penuh tanpa mengganggu website lain di akun hosting yang sama.
 
 
-## [DONE] Pembaruan Keamanan Next.js dari `16.4.2` ke `16.4.6` pada Worktree Terisolasi
+## [DONE] Migrasi Domain Produksi ke rohkrissmkpluspnb.biz.id & Penguatan Pengiriman Email E-Tiket
 
-* **Status:** Selesai (Verified in Isolated Git Worktree)
-* **Feature:** Upgrade minor/patch keamanan `next` dan `eslint-config-next` dari `16.4.2` ke `16.4.6` beserta konfigurasi `experimental.agentUpgrade: "security"`
+* **Status:** Selesai (Production Ready)
+* **Feature:** Pembaruan domain produksi ke `https://rohkrissmkpluspnb.biz.id`, pengaktifan pengiriman E-Tiket otomatis berbasis `ticket_enabled`, serta fallback otomatis `/usr/sbin/sendmail` pada server Linux cPanel.
 * **Technical Implementation:**
-  1. Memeriksa cabang lokal, cabang remote `origin`, serta daftar Pull Request terbuka di GitHub REST API untuk memastikan tidak ada duplikasi pekerjaan upgrade.
-  2. Membuat Git worktree terisolasi di `c:\Best Project\Rohkris-next-upgrade-16.4.6` pada cabang `next-upgrade/security-16.4.6` sehingga direktori kerja utama `c:\Best Project\Rohkris` tetap tidak berubah.
-  3. Memperbarui `next` dan `eslint-config-next` ke versi `16.4.6` pada `package.json` dan `package-lock.json` guna menutup celah keamanan (*security advisory*) pada `16.4.2`.
-  4. Menambahkan `experimental.agentUpgrade: "security"` pada `next.config.ts` dengan mempertahankan seluruh konfigurasi aplikasi lainnya (`output: "standalone"`, `serverExternalPackages`, `serverActions.bodySizeLimit`, `images`, dan `headers`).
-  5. Memverifikasi `npx next --version` (`Next.js v16.4.6`), `npm test` (`122/122` lulus), `npm run lint` (`0` error/warning), `npm run build` (`16/16` halaman statis berhasil tanpa peringatan celah keamanan), dan `npm run typecheck` (`0` error).
+  1. Memperbarui fallback URL produksi dari `https://rohkrissmkpenus.web.id` menjadi `https://rohkrissmkpluspnb.biz.id` pada `lib/env.ts`, `proxy.ts`, `app/admin/gate/[key]/route.ts`, dan `kredensial_hosting.txt`.
+  2. Memperbarui `lib/actions/formulir-publik.ts` (`kirimFormulir` dan `ubahJawaban`) agar pengiriman email E-Tiket otomatis aktif apabila `(form.send_confirmation || isTicketEnabled) && email && isEmailConfigured()`, serta menyetel `DEFAULT_FORM_SETTINGS.sendConfirmation = true` pada `lib/forms/definition-schema.ts`.
+  3. Menambahkan mekanisme fallback otomatis ke `/usr/sbin/sendmail` pada `lib/email/mailer.ts` di lingkungan non-Windows (Linux cPanel) apabila koneksi transport `smtp` gagal akibat pemblokiran port SMTP keluar pada shared hosting.
+  4. Mengubah `editUrl` pada `kirimUlangEmailTiket` (`lib/actions/scan-admin.ts`) menjadi `null` agar email kirim ulang dari panel admin tidak menampilkan tombol ubah jawaban menuju halaman publik biasa.
+  5. Mengompilasi ulang bundle produksi mandiri dengan `NEXT_PUBLIC_SITE_URL=https://rohkrissmkpluspnb.biz.id` dan mengemas paket siap unggah `rohkris-build.zip`.
 * **Impact:**
-  - Aplikasi berjalan di atas Next.js `16.4.6` yang telah ditambal keamanannya tanpa regresi fungsional maupun perubahan perilaku produksi.
+  - Seluruh tautan email, gerbang admin, metadata SEO, dan sitemap mengarah secara akurat ke domain baru `https://rohkrissmkpluspnb.biz.id`.
+  - Pengiriman E-Tiket ke email peserta berjalan andal tanpa terhambat saklar `send_confirmation` lama maupun pemblokiran port SMTP keluar di shared hosting cPanel.
+
+
+## [DONE] Redesain E-Tiket Fisik Sobek (Pop-Editorial Stub), Sinkronisasi Otomatis Kupon, & Undangan Fleksibel Grup/Saluran WhatsApp
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Redesain menyeluruh E-Tiket Web, Unduhan PNG Resolusi Tinggi, dan Email Konfirmasi bergaya tiket fisik sobek (*perforated tear-off stub* terinspirasi editorial *Jazz Love Fest*), perbaikan tata letak input & sinkronisasi otomatis kupon tiket (termasuk dukungan 0 kupon), serta fitur undangan Grup/Saluran WhatsApp yang fleksibel (`ON/OFF`).
+* **Technical Implementation:**
+  1. **Redesain E-Tiket Fisik Sobek Anti AI-Slop (`components/tiket/KartuETiket.tsx`, `components/tiket/AksiUnduhTiket.tsx`, `lib/forms/email-template.ts`, `lib/tickets/visual.ts`):**
+     - Mengganti kartu vertikal gelap (`#18181b`) yang padat teks regulasi dengan desain satu tiket fisik horizontal berpotongan sobek (*unified perforated tear-off stub*) berlatar kertas putih bersih (`#ffffff`) dan tipografi kontras tinggi (`#0f1115`).
+     - Menghapus seluruh teks klise yang tidak relevan untuk acara gereja/sekolah gratis (`Syarat & Ketentuan`, `Do's & Don'ts`, `Order ID`, dan badge `"Sudah Dibayar"`), sehingga tiket murni memuat Judul Kegiatan bertingkat tebal, Angka Tanggal Besar (`DD.MM`) + Tahun + Jam WIB, Lokasi, Nama & Asal Peserta, Chip Kupon (bila ada), Domain Resmi `rohkrissmkpluspnb.biz.id`, Kode Tiket, Kode QR, serta Barcode 1D deterministik.
+     - Menyematkan strip visual tengah adaptif di balik tepi lekuk awan organik putih (*cloud scallop edge*): menampilkan poster kegiatan (`cover_image_url`) apabila diunggah admin, atau ilustrasi vektor geometris pop-editorial beroutline hitam tegas dengan aksen kuning Rohkris (`#f6f06a`) apabila kegiatan tidak memiliki poster.
+     - Menulis ulang generator HTML5 Canvas pada `AksiUnduhTiket.tsx` dengan resolusi cetak tajam `1800 x 760 px`, lengkap dengan takik setengah lingkaran (*die-cut semicircular punch notches*) sejati pada garis perforasi.
+     - Menyelaraskan kartu tiket pada surel konfirmasi (`buildConfirmationEmail` di `lib/forms/email-template.ts`) menjadi kartu putih editorial beraksen kuning Rohkris dengan status `Terdaftar Resmi` dan QR CID tersemat (`cid:ticket-qr-code`).
+  2. **Perbaikan Input Kupon, Dukungan 0 Kupon, & Sinkronisasi Otomatis Tiket Terbit (`components/admin/formulir/PembangunFormulir.tsx`, `lib/tickets/constants.ts`, `lib/tickets/ticket-code.ts`, `lib/tickets/sync.ts`, `lib/actions/formulir-admin.ts`):**
+     - Menggabungkan baris pengelola kupon di `PembangunFormulir.tsx` menjadi satu kolom input **Nama Kupon** yang lega di dalam pembungkus `min-w-0 flex-1`, menghilangkan konflik kelas `w-full` pada `kelasInputBuilder`.
+     - Menyimpan himpunan `persistedBenefitKeys` agar pengubahan nama kupon lama mempertahankan `key` aslinya, sementara kupon baru menghasilkan `key` unik otomatis melalui `slugifyBenefitKey`.
+     - Memperbarui `parseBenefitsConfig` agar mengizinkan array kosong eksplisit `[]` (0 kupon = tiket presensi murni tanpa kupon) dan hanya memakai bawaan `DEFAULT_TICKET_BENEFITS` apabila konfigurasi `null`/kosong.
+     - Mengimplementasikan `syncEventTicketBenefitsInTx` yang dijalankan otomatis di dalam transaksi `simpanFormulir`: memperbarui `benefit_name` pada tiket lama yang sudah terbit, menyisipkan kupon baru berstatus `unclaimed`, dan menghapus kupon yang dicabut admin hanya jika masih `unclaimed` (melindungi riwayat kupon yang sudah `claimed`).
+  3. **Undangan Grup / Saluran WhatsApp Fleksibel (`database/migrations/2026-11-whatsapp-formulir.sql`, `database/schema.sql`, `lib/forms/whatsapp.ts`, `lib/forms/definition-schema.ts`, `components/formulir/FormulirPublik.tsx`):**
+     - Menambahkan kolom `whatsapp_enabled`, `whatsapp_url`, dan `whatsapp_message` pada tabel `event_forms` beserta auto-migrasi aman (`pastikanKolomWhatsapp`) pada `simpanFormulir` apabila kolom belum ada di database produksi.
+     - Menyediakan validasi domain resmi WhatsApp (`https://chat.whatsapp.com/...` dan `https://whatsapp.com/channel/...`) serta deteksi otomatis jenis tautan untuk menyesuaikan label tombol (*Gabung Grup WhatsApp* vs *Ikuti Saluran WhatsApp*).
+     - Merender kartu CTA WhatsApp mandiri pada layar selesai pendaftaran (`LayarSelesai`, baik dengan maupun tanpa E-Tiket, termasuk tab Pratinjau Admin) serta di dalam badan surel konfirmasi dan kirim ulang E-Tiket.
+  4. **Verifikasi Kualitas:**
+     - Menambahkan pengujian unit baru pada `tests/unit/ticket-core.test.ts` dan `tests/unit/forms-core.test.ts` (total 130 pengujian pada 9 test suite lulus 100%).
+     - Lulus audit mekanis UI Impeccable (`detect.mjs` = `[]`), `npm run typecheck`, `npm run lint`, dan `npm run build` tanpa error maupun warning.
+* **Impact:**
+  - E-Tiket kini tampil ikonik, taktil, bersih, dan sangat mudah dipindai panitia baik melalui layar ponsel, unduhan gambar PNG, hasil cetak, maupun surel.
+  - Admin bebas menambah, mengubah nama, atau mengosongkan daftar kupon kapan saja dengan jaminan sinkronisasi instan ke seluruh tiket peserta tanpa merusak data klaim di lapangan.
+  - Panitia dapat mengaktifkan atau menonaktifkan undangan Grup/Saluran WhatsApp per kegiatan secara fleksibel dari Pengaturan Formulir.
+
+
+## [DONE] Pemindai Universal QR & Barcode 1D (Code-128B), Penyatuan Visual Email Tear-Off Stub + Halaman `/tiket/[code]`, & Sistem Pendaftaran Perwakilan / Kolektif Fleksibel (`ON/OFF`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Pemindai tiket lintas perangkat (Laptop Windows/Mac, Android, iPhone iOS Safari) untuk QR Code dan 1D Barcode standar ISO/IEC 15417 Code-128B beserta unggah screenshot tiket, penyelarasan penuh tampilan E-Tiket di Email dengan kartu fisik Tear-Off Stub PNG + tautan publik permanen `/tiket/[code]?sig=...`, serta sistem fleksibel pendaftaran **Perwakilan Pendaftar (PJ) + Daftar Peserta** (`Mode Kolektif ON/OFF`) yang mendukung mode 1 tiket rombongan maupun tiket terpisah per peserta beserta sinkronisasi mundur data lama.
+* **Technical Implementation:**
+  1. **Encoder & Decoder ISO/IEC 15417 Code-128B + Universal Scanner (`lib/tickets/code128.ts`, `lib/tickets/scanner-client.ts`, `lib/tickets/visual.ts`, `components/admin/tiket/PindaiTiket.tsx`):**
+     - Menggantikan pola batang dekoratif lama dengan encoder murni **ISO/IEC 15417 Code-128 (Code Set B)** lengkap dengan simbol *Start Code B* (`104`), *Checksum Modulo-103*, *Stop* 13-modul (`106`), dan *Quiet Zone* putih 10-modul di kiri-kanan pada Web SVG (`shapeRendering="crispEdges"`), Canvas PNG (`intModulePx >= 2`, `imageSmoothingEnabled = false`), serta gambar CID Email.
+     - Membangun mesin pemindai tiga lapis di browser (`scanner-client.ts`):
+       1. Pemeriksaan aman `BarcodeDetector.getSupportedFormats()` agar tidak pernah melempar eksepsi saat format `code_128` tidak didukung OS.
+       2. Pustaka murni JavaScript `jsQR` (`inversionAttempts: "attemptBoth"`) agar kamera Laptop Firefox/Safari/iOS yang tidak memiliki `BarcodeDetector` tetap memindai QR secara instan.
+       3. Decoder scanline adaptif blok lokal `decodeCode128FromRgba` yang membaca 1D Barcode Code-128B pada keempat orientasi (`0`, `90`, `180`, `270` derajat) sekaligus melakukan *sub-region crop* pada area stub kanan kartu tiket lebar (`1800x760`).
+     - Menambahkan pemilih daftar kamera (`enumerateDevices`), fallback bertingkat resolusi `getUserMedia` (HD -> standar) dengan `focusMode: "continuous"`, serta tombol **"Pindai dari Gambar / Screenshot Tiket"** (`decodeTicketFromImageFile`).
+  2. **Penyatuan Visual Email E-Tiket (Tear-Off Stub) & Halaman Unduh Publik Bertanda Tangan HMAC (`lib/tickets/png.ts`, `lib/tickets/email-assets.ts`, `lib/forms/email-template.ts`, `app/(public)/tiket/[code]/page.tsx`):**
+     - Membangun encoder PNG RGBA murni berbasis `node:zlib` (`encodeRgbaToPng` tanpa ketergantungan native C++) untuk merender gambar tajam Barcode 1D (`cid:ticket-barcode-1d`) dan strip ilustrasi pop-editorial bertepi awan (`cid:ticket-art-strip`) langsung di server Node.js.
+     - Merombak `buildConfirmationEmail` menjadi tabel HTML horizontal 3-kolom bergaya tiket fisik sobek (*Tear-Off Stub*) yang serasi dengan Web & PNG: lencana kuning `E-Tiket Resmi`, judul bertingkat kapital tebal, blok identitas Perwakilan + kotak bernomor **Daftar Peserta**, angka tanggal besar `DD.MM` + tahun + jam WIB, chip kupon kuning bermultiplier (`Nx`), strip pop-art/poster tengah, garis perforasi putus-putus, QR CID, dan Barcode 1D CID, dengan *responsive fallback* bertumpuk rapi di layar ponsel sempit.
+     - Menyediakan rute publik aman `/tiket/[code]?sig=<HMAC>` (dan `?sig=...&all=1&rsig=<GROUP_HMAC>` untuk mengunduh seluruh tiket individu rombongan) ber-metadata `noindex, nofollow` & `no-referrer` sehingga penerima email dapat mengunduh berkas PNG resolusi penuh kapan saja.
+  3. **Sistem Fleksibel Pendaftaran Perwakilan + Daftar Peserta (`database/migrations/2026-11-kolektif-perwakilan.sql`, `lib/db/ensure-collective-schema.ts`, `lib/forms/collective.ts`, `lib/tickets/sync.ts`, `lib/tickets/data.ts`, `components/formulir/FormulirPublik.tsx`, `components/admin/formulir/PembangunFormulir.tsx`):**
+     - Menambahkan saklar fleksibel **Mode Pendaftaran Perwakilan / Kolektif (`ON/OFF`)** per kegiatan di Pembangun Formulir lengkap dengan dua pilihan mode penerbitan tiket:
+       - **`group_single` (1 Tiket Rombongan Terpadu):** 1 kode tiket memuat Nama & Nomor WA Perwakilan beserta **Daftar Peserta** bernomor di badan tiket (Web, Canvas PNG dinamis anti-terpotong, dan Email), kuota dihitung per kepala peserta, presensi mendukung ceklis per anggota maupun tombol **Hadir Semua Rombongan**, serta kupon fasilitas otomatis dikalikan jumlah peserta (`Nx`, mendukung klaim bertahap `+1 Tukar` maupun `Tukar Semua`).
+       - **`per_participant` (Tiket Terpisah per Peserta):** Setiap anggota yang didaftarkan perwakilan mendapatkan tiket & QR/Barcode mandiri dengan tetap mencantumkan nama & kontak WA Perwakilan agar panitia mudah menghubungi penanggung jawab.
+     - Menambahkan migrasi idempoten otomatis `ensureExtendedFormTicketSchema()` (mengganti indeks unik `event_tickets_response_uq` menjadi indeks biasa `event_tickets_response_idx`, membuat tabel `ticket_participants`, serta menambah kolom kolektif dan kuantitas kupon) serta fungsi sinkronisasi mundur `syncCollectiveTicketsForEventInTx` yang otomatis mem-backfill respons lama saat admin mengaktifkan Mode Kolektif.
+     - Menyediakan tautan satu-klik **Hubungi WA Perwakilan (`wa.me/62...`)** di halaman Manajemen Tiket, Pemindai Tiket, dan Respons Individu, serta kolom ekspor CSV khusus Perwakilan & Daftar Peserta.
+  4. **Verifikasi Kualitas & Keandalan:**
+     - Menambahkan rangkaian pengujian unit komprehensif pada `tests/unit/ticket-core.test.ts` dan `tests/unit/forms-core.test.ts` (9 berkas uji, **140/140 unit test lulus 100%**).
+     - Lulus `npm run typecheck` (`0` error), `npm run lint` (`0` error, `0` warning), audit mekanis UI Impeccable (`detect.mjs` = `[]`), dan build produksi mandiri Webpack (`npm run build` + `rohkris-build.zip`).
+* **Impact:**
+  - Panitia dapat memindai baik **QR Code** maupun **1D Barcode** secara cepat di laptop maupun ponsel semua browser (serta dari tangkapan layar tiket).
+  - Peserta menerima E-Tiket di Email dengan tampilan fisik sobek yang selaras dengan PNG beserta tombol resmi pembuka/pengunduh E-Tiket PNG resolusi tinggi.
+  - Satu sistem formulir kini melayani kegiatan individu maupun kegiatan kolektif berbasis perwakilan/rombongan secara mulus tanpa kehilangan nama anggota peserta di tiket maupun kuota konsumsi.
+
+
+## [DONE] Pemeriksaan Pra-Kondisi `INFORMATION_SCHEMA` pada Auto-Migrasi Skema (`ensureExtendedFormTicketSchema`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Deteksi kelengkapan skema via `SELECT INFORMATION_SCHEMA` sebelum menjalankan DDL `ALTER TABLE` / `CREATE TABLE` pada `lib/db/ensure-collective-schema.ts`
+* **Technical Implementation:**
+  1. Menambahkan fungsi `isSchemaAlreadyComplete()` pada `lib/db/ensure-collective-schema.ts` yang memeriksa keberadaan kolom kolektif/WhatsApp/kupon, tabel `ticket_participants`, serta penghapusan indeks lama `event_tickets_response_uq` hanya menggunakan hak `SELECT`.
+  2. Apabila skema sudah lengkap (misalnya diimpor via phpMyAdmin), fungsi langsung kembali (`return`) tanpa mengeksekusi pernyataan `ALTER`/`CREATE`, mencegah galat `ER_TABLEACCESS_DENIED_ERROR` pada akun database berhak terbatas.
+* **Impact:**
+  - Mendukung penuh baik alur auto-migrasi langsung (dengan hak `ALTER/CREATE/INDEX/REFERENCES` di cPanel) maupun alur impor SQL manual via phpMyAdmin dengan hak user database minimum.
+
+
+## [DONE] Pengiriman Email Otomatis Instan (`await`), Saklar Ubah Respon Default OFF (Migrasi Kegiatan Eksisting), & Renderer PNG E-Tiket 100% Identik Lintas Desktop/HP
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Pengiriman email konfirmasi & E-Tiket secara sinkron langsung saat pendaftaran tanpa tertahan proses latar belakang cPanel, penonaktifan bawaan fitur *Ubah Respon* (`allowEdit = false` + migrasi satu kali untuk kegiatan eksisting dengan saklar ON/OFF fleksibel di Admin), serta mesin perender tunggal kartu E-Tiket PNG `1800px` murni TypeScript (`renderTicketPng`) yang menyatukan tampilan Web, Unduhan PNG, dan Email (Desktop maupun Handphone Dark/Light Mode) secara 100% identik tanpa perbedaan sedikit pun.
+* **Technical Implementation:**
+  1. **Pengiriman Email Langsung Saat Pendaftaran & Penghapusan Batas Harian per Email (`lib/actions/formulir-publik.ts`, `lib/forms/rate-limit.ts`, `lib/tickets/ticket-code.ts`):**
+     - Mengganti antrean latar belakang `after()` (`jadwalkanEmail`) dengan fungsi async sinkron `kirimEmailKonfirmasiLangsung` yang di-`await` sebelum Server Action mengembalikan respons ke peramban, dilengkapi *safety timeout* `18.000ms` agar koneksi SMTP lambat tidak pernah menggantung proses pendaftaran.
+     - Menghapus pembatas kuota harian `EMAIL_PER_ADDRESS_PER_DAY` (`3` email/24 jam per alamat) pada `lib/forms/rate-limit.ts` sehingga pengujian maupun pendaftaran berulang ke alamat email yang sama selalu terkirim seketika, sambil tetap menjaga proteksi anti-spam berbasis IP (`submit` & `edit`).
+     - Memperbaiki evaluasi kolom MySQL `TINYINT(1)` `form.ticket_enabled` (`Boolean(form.ticket_enabled)`) serta menambahkan ekstraksi cadangan `resolveAttendeeEmail(answers, definition)`.
+  2. **Saklar Fleksibel ON/OFF "Ubah Respon" Default OFF + Migrasi Satu Kali (`lib/forms/definition-schema.ts`, `lib/db/ensure-collective-schema.ts`, `lib/data/forms.ts`, `database/schema.sql`, `database/migrations/2026-11-tiket-email-identik.sql`, `components/admin/formulir/PembangunFormulir.tsx`):**
+     - Mengubah nilai bawaan `DEFAULT_FORM_SETTINGS.allowEdit` menjadi `false` dan `allow_edit TINYINT(1) NOT NULL DEFAULT 0` pada `database/schema.sql`.
+     - Menambahkan fungsi migrasi data satu kali `ensureAllowEditDefaultOffOnce()` yang ditandai pada `site_settings` (`key = 'migration_allow_edit_default_off_v1'`). Saat pertama kali dijalankan, seluruh formulir kegiatan yang sudah ada (termasuk *Natal 2027*) disetel ke `allow_edit = 0` sehingga kotak tautan ubah jawaban tidak muncul di layar selesai maupun di email, namun Admin tetap bebas menyalakan/mematikan saklar ON/OFF kapan saja di **Formulir -> Pengaturan** tanpa pernah ditimpa ulang.
+  3. **Mesin Perender PNG Kartu E-Tiket 100% Identik Murni JS/TS (`lib/tickets/canvas2d.ts`, `lib/tickets/render-ticket-png.ts`, `lib/tickets/png.ts`, `public/fonts/ticket/*.ttf`, `app/(public)/tiket/[code]/png/route.ts`, `components/tiket/KartuETiket.tsx`, `components/tiket/AksiUnduhTiket.tsx`):**
+     - Membangun rasterizer vektor 2D murni TypeScript (`SoftwareCanvas2D` dengan *4x vertical supersampling + exact analytical X scanline anti-aliasing*, *clipping mask* 256-level, glyph TrueType `opentype.js` menggunakan font statis resmi `Poppins` & `JetBrains Mono`, serta decoder poster PNG/JPEG/WebP murni JS tanpa native addon C++ dan tanpa WebAssembly).
+     - Merender kartu E-Tiket fisik *Tear-Off Stub* `1800 x H` piksel dengan bingkai luar kertas gading `#f3f3f1` & *semicircular punch notches* (kebal inversi *Dark Mode* email HP), strip poster/Pop-Editorial dengan tepi awan putih 5 gelombang bergaris tinta hitam `#0d0d0f`, pil kupon kuning `#f6f06a`, kotak daftar peserta rombongan dinamis, QR Code tajam, serta Barcode 1D ISO/IEC 15417 Code-128B presisi piksel bulat.
+     - Menyediakan Route Handler bertanda tangan HMAC `/tiket/[code]/png?sig=...` dan mengintegrasikan `ticketImageUrl` / `ticketDownloadUrl` pada `KartuETiket` serta `AksiUnduhTiket` di halaman selesai pendaftaran, halaman `/tiket/[code]`, dan modal pratinjau Admin.
+  4. **Penyeragaman Template Email Desktop & Handphone (`lib/forms/email-template.ts`, `lib/tickets/email-assets.ts`, `lib/actions/scan-admin.ts`):**
+     - Menghapus tabel HTML tiruan 3-kolom dan seluruh aturan `@media (max-width: 620px)` yang sebelumnya memecah tata letak tiket di layar HP.
+     - Menyematkan kartu E-Tiket PNG asli hasil `renderTicketPng` langsung di badan email (`<img src="cid:e-tiket-card-1..N">`) sekaligus berkas lampiran `E-Tiket-<kode>.png` (mendukung penampilan berurutan seluruh tiket peserta pada mode kolektif `per_participant`), disertai `<meta name="color-scheme" content="light only" />`, tombol kapsul unduh resolusi penuh, kartu WhatsApp (bila aktif), serta menghilangkan tabel rincian jawaban formulir pada email bertiket.
+  5. **Verifikasi Kualitas:**
+     - Menambahkan test suite baru `tests/unit/ticket-render.test.ts` (uji *round-trip* pindai balik `jsQR` + `decodeCode128FromRgba` langsung pada piksel PNG hasil render server, uji poster JPEG, uji ekspansi 12 peserta rombongan, dan uji lampiran multi-tiket CID) serta memperbarui `tests/unit/forms-core.test.ts` (**10 test files, 149/149 unit test lulus 100%**).
+     - Lulus `npm run typecheck`, `npm run lint`, `npm run build` (standalone Webpack), dan pemaketan ulang `rohkris-build.zip`.
+* **Impact:**
+  - Email E-Tiket kini masuk otomatis detik itu juga saat peserta menekan tombol Kirim tanpa perlu intervensi manual di panel Admin.
+  - Peserta tidak lagi melihat atau menerima tautan ubah jawaban secara bawaan, menjaga integritas data pendaftaran sambil tetap memberikan kendali fleksibel ON/OFF kepada panitia.
+  - Pesan email di Desktop dan Handphone tampil 100% seragam, dan gambar tiket yang diterima di email 100% identik tanpa perbedaan sedikit pun dengan tiket asli di website maupun file unduhan PNG.
+
+
+## [DONE] Formulir Khusus Perwakilan (PJ) Tanpa Pertanyaan Tambahan Tetap Aktif di Halaman Publik
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Formulir internal yang seluruh pertanyaan kustomnya dihapus namun **Mode Pendaftaran Perwakilan / Kolektif** aktif kini diperlakukan sebagai formulir pendaftaran yang sah (`daftar_terbuka`), sehingga halaman `/kegiatan/[slug]/daftar`, tombol **Daftar Sekarang**, dan Server Action pengiriman berfungsi normal.
+* **Technical Implementation:**
+  1. `lib/events/status.ts`: menambah field `collectiveEnabled?: boolean` pada `InternalFormSummary` dan helper murni `hasFillableInternalForm()` (`questionCount > 0 || collectiveEnabled`) yang dipakai `hitungStatus()`. Komentar dibersihkan dari simbol non-ASCII.
+  2. `lib/data/forms.ts`: `summaryFromRow()` kini membaca `collective_enabled`; `lampirkanFormulir()` memanggil `ensureExtendedFormTicketSchema()` lalu menyertakan kolom `collective_enabled` (dengan query cadangan untuk database lama). Berlaku otomatis untuk `/`, `/kegiatan`, `/jadwal`, `/kegiatan/[slug]`, `/kegiatan/[slug]/daftar`, halaman ubah jawaban, serta `kirimFormulir`/`ubahJawaban`.
+  3. `lib/tickets/ticket-code.ts`: `resolveAttendeeOrg()` menerima parameter opsional `attendeeName` dan memakai keterangan kelas per peserta dari Daftar Peserta sebagai cadangan (formulir khusus PJ tidak punya pertanyaan "Kelas/Sekolah"). Dipakai di Server Action, halaman `/tiket/[code]`, route PNG, data tiket admin, dan kirim ulang email.
+  4. `components/admin/formulir/PembangunFormulir.tsx`: keterangan bagian kosong kini menjelaskan bahwa formulir tetap aktif lewat blok PJ, atau memperingatkan bila formulir kosong dan Mode Kolektif mati.
+  5. Test baru di `tests/unit/status.test.ts` dan `tests/unit/ticket-core.test.ts` (10 file, 150/150 lulus), `typecheck`, `lint`, dan `build` bersih.
+* **Impact:** Panitia dapat memakai formulir minimalis berisi Email + Data Perwakilan (PJ) + Daftar Peserta tanpa harus membuat pertanyaan dummy, dan halaman publik tidak lagi salah menampilkan "Tanpa Pendaftaran".
+
+
+## [DONE] Sistem Multi-Desain E-Tiket Kustom (`classic` & `natal`), Pengaturan Pilih Desain Tiket per Kegiatan, & Panel Admin "Desain Tiket"
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Implementasi desain tiket baru **Spesial Perayaan Natal** (`natal` dari aset `ETIKET DONE.jpg.jpeg`) tanpa menghapus desain tiket **Klasik Pop-Editorial Rohkris** (`classic`), penambahan pengaturan **Pilih Desain Tiket** pada Pengaturan Kegiatan & Pengaturan Formulir Internal, serta pembuatan panel menu baru **Desain Tiket** (`/admin/desain-tiket`) di sidebar Admin sebagai katalog pustaka seluruh desain tiket kustom.
+* **Technical Implementation:**
+  1. **Ekstraksi Aset & Registri Pusat Desain Tiket (`public/tickets/etiket-natal-bg.jpg`, `lib/tickets/designs.ts`, `lib/tickets/canvas2d.ts`):**
+     - Memotong bersih (`crop`) berkas `ETIKET DONE.jpg.jpeg` dari margin putih luar ke batas presisi badan tiket (`1921 x 1081` piksel, rasio 16:9) dan menyimpannya di `public/tickets/etiket-natal-bg.jpg`.
+     - Membangun registri pusat `lib/tickets/designs.ts` (`TICKET_DESIGN_IDS = ["classic", "natal"]`, `TICKET_DESIGNS`, `isValidTicketDesignId`, `normalizeTicketDesign`, `getTicketDesignMeta`) sehingga setiap desain tiket baru yang dibuat di dalam kode untuk kegiatan mendatang akan tersimpan permanen bersama desain-desain sebelumnya.
+     - Menambahkan helper `loadTicketTemplateImage(fileName)` ber-cache memori serta metode `SoftwareCanvas2D.prototype.drawImageStretch()` pada `lib/tickets/canvas2d.ts`.
+  2. **Mesin Perender Desain Tiket Natal (`lib/tickets/render-ticket-png.ts`, `components/tiket/KartuETiket.tsx`, `components/tiket/AksiUnduhTiket.tsx`):**
+     - Mengimplementasikan `renderNatalTicketPng(input)` berdampingan dengan `renderClassicTicketPng(input)`:
+       - Menggunakan kontur `traceConcaveCornerTicketContour` yang mengikuti 4 sudut cekung (*concave corner cutouts*) dan 2 *semicircular punch notches* tengah-atas/tengah-bawah pada artwork `ETIKET DONE`.
+       - Menampilkan latar penuh `etiket-natal-bg.jpg` tanpa strip poster tengah agar bingkai emas dan ilustrasi Natal tampil utuh.
+       - Menyesuaikan palet warna bagian utama krem dengan lencana & chip kupon Emas Hangat Natal (`#e8cf92`) berbingkai & bertipografi Hijau Zamrud Tua (`#113e32` / `#102a22`), memperbesar proporsi tipografi judul (`70px`), tanggal besar (`132px`), serta menambahkan panel tengah berbingkai emas (`#fbf8f0` / `#b69146`) yang memuat **Pemegang E-Tiket Resmi & Lokasi Kegiatan** pada tiket individu maupun **Daftar Peserta Rombongan** pada tiket kolektif agar ruang tengah area krem terisi penuh secara proporsional tanpa area kosong berlebih.
+       - Menggeser blok Tahun (`#7c1d1f`), Tanggal Besar (`DD.MM`), dan Jam WIB ke sebelah kanan ornamen bunga Poinsettia kiri bawah (`x = 24.5%` lebar kartu) serta menempatkan kotak panel tengah secara terpusat vertikal di area krem.
+       - Menempatkan QR Code tepat di tengah kotak krem atas pada stub merah marun kanan, menyusun baris `TANGGAL`, `WAKTU`, `PESERTA` (bila rombongan), dan `STATUS` tepat di antara 2 garis merah menyala, serta merender Barcode 1D ISO Code-128B di dalam kotak krem berbingkai emas beserta kode tiket monospasi di bawah garis merah kedua.
+     - Memperbarui fallback HTML/SVG pada `KartuETiket.tsx` dan `AksiUnduhTiket.tsx` agar menerima prop `ticketDesign` dan menyesuaikan tema visualnya.
+  3. **Skema Database & Pengaturan "Pilih Desain Tiket" (`database/schema.sql`, `database/migrations/2026-11-desain-tiket.sql`, `lib/db/ensure-collective-schema.ts`, `lib/db/types.ts`, `lib/validation/schemas.ts`, `lib/actions/events.ts`, `components/admin/FormEvent.tsx`, `components/admin/formulir/PembangunFormulir.tsx`, `lib/actions/formulir-admin.ts`):**
+     - Menambahkan kolom `ticket_design VARCHAR(64) NOT NULL DEFAULT 'classic'` pada tabel `events` serta memperbarui auto-migrasi idempoten `ensureExtendedFormTicketSchema()`.
+     - Menambahkan pemilih kartu visual **Pilih Desain Tiket** di halaman Buat/Edit Kegiatan (`FormEvent.tsx`) dan di tab Pengaturan E-Tiket Formulir Internal (`PembangunFormulir.tsx`).
+     - Menghubungkan `event.ticket_design` ke seluruh jalur tiket: halaman publik `/tiket/[code]`, endpoint PNG `/tiket/[code]/png`, lampiran email CID `lib/tickets/email-assets.ts`, layar selesai pendaftaran `lib/actions/formulir-publik.ts`, serta modal tiket cadangan Admin `ManajemenTiket.tsx`.
+  4. **Panel Menu Baru "Desain Tiket" di Admin (`app/(admin-protected)/admin/layout.tsx`, `app/(admin-protected)/admin/desain-tiket/page.tsx`, `app/(admin-protected)/admin/desain-tiket/preview/route.ts`, `components/admin/tiket/GaleriDesainTiket.tsx`):**
+     - Menambahkan menu **Desain Tiket** pada sidebar Admin.
+     - Menyediakan endpoint `/admin/desain-tiket/preview?design=classic|natal&mode=single|group&download=0|1` untuk merender pratinjau langsung PNG `1800px` dari setiap desain di katalog.
+     - Menampilkan galeri interaktif seluruh desain tiket tersimpan lengkap dengan saklar pratinjau **Tiket Individu** vs **Rombongan (6 Peserta)**, fitur **Perbesar Layar Penuh**, tombol **Unduh Sampel PNG**, daftar kegiatan yang sedang memakai masing-masing desain, serta aksi cepat **Terapkan Langsung ke Kegiatan** (`terapkanDesainTiketEvent`).
+  5. **Verifikasi Kualitas:**
+     - Menambahkan unit test `tests/unit/ticket-designs.test.ts` dan menjalankan seluruh suite pengujian: **11 test files, 153/153 unit test lulus 100%**, `npm run typecheck` (`tsc --noEmit`) 0 error, dan `npm run lint` (`eslint .`) 0 warning/error.
+* **Impact:**
+  - Panitia dapat menggunakan desain tiket baru **Spesial Perayaan Natal** (`ETIKET DONE`) untuk kegiatan Natal sekaligus tetap menyimpan desain tiket **Klasik Pop-Editorial** secara permanen di dalam kode.
+  - Setiap kegiatan baru di masa depan dapat memilih desain tiket yang diinginkan hanya dengan satu klik melalui Pengaturan Kegiatan, Pengaturan Formulir, maupun langsung dari panel **Desain Tiket**.
+
+
+
+## [DONE] Redesain Tata Letak E-Tiket Natal 3-Band Swiss-Editorial (Bebas AI Slop & Bebas Duplikasi Data)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Perombakan tata letak dan tipografi E-Tiket **Spesial Perayaan Natal** (`natal`) menjadi **3-Band Swiss-Editorial Ticket Grid** yang presisi, sejajar pada sumbu grid vertikal-horizontal, bebas kotak bulat bergaya dashboard SaaS, bebas duplikasi informasi, dan bebas teks terpotong (`...`).
+* **Technical Implementation:**
+  1. **Eliminasi Elemen AI Slop & Duplikasi Informasi (`lib/tickets/render-ticket-png.ts`):**
+     - Menghapus kotak tengah bersudut bulat (`roundRect`) yang sebelumnya menyerupai kartu dashboard SaaS generik.
+     - Menghapus pil `TERDAFTAR • ROH-...` di pojok kanan atas karena `STATUS: TERDAFTAR` dan kode tiket sudah tertera di stub kanan.
+     - Menghapus pengulangan tanggal, jam acara, dan daftar fasilitas di bagian tengah tiket serta menghapus kalimat pengisi generik (`"Wajib menunjukkan E-Tiket saat registrasi ulang"`), sehingga setiap informasi hanya tampil satu kali secara tegas dan jelas.
+  2. **Arsitektur Grid 3-Sabuk (3-Band Swiss-Editorial Alignment) (`lib/tickets/render-ticket-png.ts`, `components/tiket/KartuETiket.tsx`):**
+     - **Sabuk 1 (Atas):** Lencana `E-TIKET RESMI` dan judul kegiatan (`72px` pada tiket individu, `58px` pada tiket rombongan) rata kiri tegas pada sumbu `leftPadX = cardX + 96` (`124px`).
+     - **Sabuk 2 (Tengah):** Grid terbuka 2 kolom yang dibatasi garis rambut horizontal emas tua (`2.2px` `#c7ad74`) di atas dan bawah dari `leftPadX` (`124px`) hingga `metaRightX` (`1165px`) serta garis vertikal pemisah (`2px` `#d8c79e`):
+       - Kolom Kiri menampilkan `PESERTA TERDAFTAR`, Nama Peserta (`34px` extrabold), dan Kelas/Asal Sekolah (`22px` semibold).
+       - Kolom Kanan menampilkan `LOKASI KEGIATAN` dan nama lokasi (`28px` extrabold hingga 2 baris penuh tanpa terpotong `...`).
+       - Pada tiket rombongan (`hasParticipantList`), Sabuk 2 menampilkan tabel `DAFTAR PESERTA ROMBONGAN` bernomor yang dibingkai garis rambut horizontal atas-bawah.
+     - **Sabuk 3 (Bawah):** Blok Tahun (`#7c1d1f`), Tanggal Besar (`128px` / `118px`), dan Jam WIB ditempatkan pada `dateLeftX = cardX + Math.round(cardW * 0.242)` (`450px`, aman dari ujung daun pinus Poinsettia kiri bawah), sedangkan chip kupon (`Kupon Konsumsi`, `Souvenir Natal`) berjajar rapi pada satu baris (`minCouponLeftX = dateLeftX + maxDateTextW + 40`) di atas domain `rohkrissmkpluspnb.biz.id` yang sejajar tepat pada garis dasar (*baseline*) yang sama dengan jam acara.
+  3. **Proporsi Barcode 1D Penuh di Kotak Krem Stub Kanan (`lib/tickets/render-ticket-png.ts`):**
+     - Memangkas segmen *quiet zone* luar dari `generateBarcodeBars(input.ticketCode)` saat dirender di dalam kotak krem stub kanan (karena bantalan putih kotak krem sudah berfungsi sebagai *quiet zone* alami bagi pemindai), sehingga batang hitam Code-128B membentang proporsional memenuhi lebar kotak krem dan tetap lolos uji pindai balik `decodeCode128FromRgba`.
+  4. **Verifikasi Kualitas:**
+     - Lulus `npm run typecheck` (`0` error), `npm run lint` (`0` error, `0` warning), dan `npx vitest run` (**11 test files, 153/153 unit test lulus 100%**).
+* **Impact:**
+  - Tampilan E-Tiket Natal kini selaras dengan estetika tiket cetak fisiknya: bersih, berwibawa, terstruktur dalam grid Swiss-Editorial tanpa ruang kosong berlebih dan tanpa kesan desain generik AI (*AI slop*).
+
+
+## [DONE] Kalibrasi Sabuk Bawah (Sabuk 3) E-Tiket Natal Mengikuti Kontur Lengkung Bunga Poinsettia (`v7`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Menghilangkan ruang kosong di sebelah kiri blok Tanggal (`2026 / 19.12 / 17.00-21.00 WIB`) dan memperlebar blok Tanggal serta blok Fasilitas/Website secara proporsional dari tepi lekuk bunga Natal kiri bawah hingga batas kanan area krem.
+* **Technical Implementation:**
+  1. **Analisis Piksel Kontur Ornamen Bunga Natal (`public/tickets/etiket-natal-bg.jpg`):**
+     - Memetakan batas piksel terkanan (`maxOrnamentX`) ilustrasi bunga Poinsettia dan daun pinus kiri bawah pada kanvas `1800 x 1037`:
+       - Pada `Y = 720..870`, ornamen bunga hanya menjangkau `X = 95..213`.
+       - Pada `Y = 880..903`, ornamen bunga hanya menjangkau `X = 249..257`.
+       - Hanya pada strip paling bawah `Y = 920..940` terdapat satu pucuk daun pinus rendah yang menjorok hingga `X = 447`.
+  2. **Pergeseran ke Kiri & Penyeimbangan 2-Kolom 3-Baris (`lib/tickets/render-ticket-png.ts`, `components/admin/tiket/GaleriDesainTiket.tsx`):**
+     - Menaikkan `bottomBaselineY` sebesar `22px` ke `cardY + cardH - 106` (`Y = 903px`) sehingga seluruh Sabuk 3 berada di atas pucuk daun pinus rendah dan dapat digeser jauh ke kiri mengikuti lekuk alami bunga Natal pada `dateLeftX = cardX + 284` (`312px`, bergeser `152px` lebih ke kiri dibanding posisi sebelumnya `464px`) tanpa menabrak daun/bunga sedikit pun.
+     - Memperbesar proporsi blok Tanggal (`2026` `32px/30px`, `19.12` `118px/114px`, `17.00-21.00 WIB` `25px/24px` dengan `letterSpacingEm: 0.075`) sehingga lebar tiga baris di kolom kiri seragam dan padat.
+     - Menggeser sumbu pemisah vertikal terpadu ke `sharedDivX = cardX + 598` (`626px`) dan sumbu rata-kiri kolom kanan ke `sharedCol2X = sharedDivX + 36` (`662px`), menyatukan garis vertikal dan perataan kiri antara Sabuk 2 (`LOKASI KEGIATAN` / kolom kedua peserta rombongan) dan Sabuk 3 (`FASILITAS & KUPON`, pil `Kupon Konsumsi` + `Souvenir Natal` berukuran `56px` tinggi / font `20px`, serta domain `rohkrissmkpluspnb.biz.id` berukuran `33px` yang membentang hingga margin kanan).
+     - Memperbarui parameter cache-busting pratinjau `/admin/desain-tiket/preview` ke `&v=7`.
+  3. **Verifikasi Kualitas:**
+     - Lulus `npm run typecheck` (`0` error), `npm run lint` (`0` error, `0` warning), dan `npx vitest run` (**11 test files, 153/153 unit test lulus 100%**).
+* **Impact:**
+  - Ruang kosong di sebelah kiri blok tanggal hilang sepenuhnya; Sabuk 3 kini mengisi bidang bawah dari dekat lekuk bunga Natal (`X = 312px`) hingga batas kanan (`X = 1165px`) secara seimbang, proporsional, dan rapi baik pada mode Tiket Individu maupun Rombongan.
+
+
+## [DONE] Perombakan Desain Profesional E-Tiket Edisi Natal Bergaya Editorial Gala (`v8`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Peningkatan menyeluruh estetika, tipografi editorial klasik, ornamen vektor emas, hierarki tata letak 3-sabuk, framing QR Code, dan plat Barcode 1D terpadu pada E-Tiket **Spesial Perayaan Natal (`natal`)** dengan mempertahankan 100% cover utama (`public/tickets/etiket-natal-bg.jpg`) utuh tanpa perubahan.
+* **Technical Implementation:**
+  1. **Aset Tipografi Editorial Baru & Dukungan Mesin Canvas2D (`public/fonts/ticket/DMSerifDisplay-Regular.ttf`, `public/fonts/ticket/DMSerifDisplay-Italic.ttf`, `lib/tickets/canvas2d.ts`):**
+     - Menambahkan pasangan font statis TTF resmi Google Fonts (SIL OFL) **DM Serif Display** (`Regular` dan `Italic`, total ~148 KB) ke `public/fonts/ticket/` agar otomatis terpaket ke bundel produksi standalone cPanel.
+     - Memperluas `TicketFontWeight` dengan varian `"serif"` dan `"serifItalic"` serta mengkalibrasi perhitungan `baseline` (`capRatio` `0.660`) khusus untuk varian serif tanpa mengubah perilaku rendering desain `"classic"`.
+  2. **Perluasan Helper Tanggal Editorial (`lib/tickets/visual.ts`):**
+     - Menambahkan properti `dayDisplay`, `monthYearUpper`, `weekdayLabel`, dan `isMultiMonth` pada `TicketDateParts` secara *backward-compatible* untuk menampilkan tanggal editorial (`19` besar + `DESEMBER 2026` + `Sabtu - 17.00-21.00 WIB`) maupun rentang multi-hari.
+  3. **Perombakan Tata Letak & Ornamen Vektor E-Tiket Natal (`lib/tickets/render-ticket-png.ts`):**
+     - **Sabuk 1 (Header & Tajuk):** Mengganti pil kuning bergaris hitam dengan lencana zamrud-emas (`#113e32` + border `#d4b165` + bintang 4-sisi vektor), menambahkan identitas penyelenggara rata kanan (`ROHKRIS SMK PLUS PELITA NUSANTARA`), merender judul kegiatan dengan `DM Serif Display`, dan menempatkan garis pembatas emas berhias bintang Bethlehem 4-sisi tepat di bawah judul untuk menghilangkan ruang kosong menganga.
+     - **Sabuk 2 (Detail Inti / Manifest Rombongan):** Mempertegas nama peserta dengan `DM Serif Display`, menyelaraskan kolom Lokasi Kegiatan + keterangan akses (`ADMIT ONE`), serta menyusun daftar peserta rombongan dengan indeks monospace `01.`, `02.`, garis pemisah baris mikro halus, dan indikator status hadir.
+     - **Sabuk 3 (Jadwal Editorial, Tag Kupon Voucher, & Colophon):** Menata tanggal editorial (`19 DESEMBER 2026` sejajar *cap-top* & *baseline*), mengganti kapsul kupon gendut menjadi tag voucher elegan berbingkai emas `#b89142` + aksen berlian `#7c1d1f` + catatan penukaran sejajar *baseline*, serta mengecilkan `rohkrissmkpluspnb.biz.id` menjadi *colophon* proporsional di pojok kanan bawah (`x: 306..1160`, 100% bebas dari bunga Poinsettia kiri bawah).
+     - **Stub Kanan (QR Framing & Kartu Barcode Terpadu):** Menambahkan 4 *corner L-brackets* emas & label `PINDAI KODE QR` di dalam kotak krem QR bawaan cover, menyelaraskan metadata dengan indikator titik status di antara 2 garis merah bawaan, menyatukan Barcode 1D Code-128B + kode seri monospasi ke dalam satu plat krem berbingkai emas (`y: 678..804`), dan menempatkan label `PASS CONTROL` di sisi kiri bawah agar 100% aman dari ornamen cemara pojok kanan bawah.
+  4. **Penyelarasan Katalog, Cache Busting, Fallback UI, & Pengujian (`lib/tickets/designs.ts`, `components/admin/tiket/GaleriDesainTiket.tsx`, `components/tiket/KartuETiket.tsx`, `tests/unit/ticket-designs.test.ts`):**
+     - Memperbarui deskripsi katalog desain Natal, menaikkan cache-buster pratinjau admin ke `&v=8`, dan menyelaraskan tampilan fallback HTML `isNatal`.
+     - Menambahkan pengujian pindai balik otomatis `jsQR` dan `decodeCode128FromRgba` langsung pada hasil render PNG desain Natal (mode Individu & Rombongan) beserta kasus uji multi-hari dan kupon terklaim.
+  5. **Verifikasi Kualitas:**
+     - Lulus `npm test` (**11 test files, 153/153 unit test lulus 100%**), `npm run typecheck` (`0` error), `npm run lint` (`0` error, `0` warning), dan `npm run build` (`next build --webpack`, exit code `0`, 16/16 static pages).
+* **Impact:**
+  - E-Tiket Edisi Natal kini tampil setara tiket acara cetak mewah dan rapi pada seluruh saluran distribusi (pratinjau web, unduhan PNG 1800px, dan lampiran email CID), dengan cover utama Natal tetap utuh 100% serta keterbacaan QR Code dan Barcode 1D terverifikasi otomatis.
+
+
+## [DONE] Perombakan Arsitektur Structured Gala Boarding-Pass Grid E-Tiket Natal (`v9`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Eliminasi total sumbu kiri yang patah, penghapusan seluruh ruang kosong berlebih (*dead voids*), serta penataan ulang E-Tiket **Spesial Perayaan Natal (`natal`)** menjadi arsitektur grid kartu terstruktur bergaya *Gala Boarding-Pass* (`v9`) tanpa mengubah cover utama (`public/tickets/etiket-natal-bg.jpg`).
+* **Technical Implementation:**
+  1. **Pemetaan Siluet Piksel & Penyatuan Sumbu Tunggal Kiri-Kanan (`X: 148..1160`):**
+     - Berdasarkan pemetaan siluet piksel cover asli, ornamen bunga kiri bawah pada `Y = 104..798` hanya menjangkau `X <= 118`. Seluruh komponen dari Header hingga Baris Voucher Kupon kini disatukan pada **sumbu kiri-kanan lurus utuh `X = 148..1160`** (menghilangkan lompatan indentasi `X = 306` yang sebelumnya menyisakan ruang kosong besar di kiri tengah).
+  2. **Arsitektur 5-Pita Terstruktur pada Kartu Utama (`lib/tickets/render-ticket-png.ts`):**
+     - **Band 1 (Header Bar Penuh):** Menggabungkan lencana zamrud-emas `E-TIKET RESMI`, identitas penyelenggara `ROHKRIS SMK PLUS PELITA NUSANTARA`, dan kapsul nomor seri `NO. ROH-...` di atas garis ganda emas (`Y = 160/165`).
+     - **Band 2 (Tajuk Acara):** Eyebrow merah marun berbintang + judul utama `DM Serif Display` (`70px` pada mode individu; pada mode rombongan bersanding seimbang dengan Kartu Perwakilan Pendaftar berbingkai emas di kanan atas).
+     - **Band 3 (Kartu Grid Arsitektural `#faf6ec` Berbingkai Emas):**
+       - Mode Individu: Kartu 2-baris (`284px`) memuat `NAMA PESERTA TERDAFTAR` | `TEMPAT & LOKASI ACARA` di baris atas serta 3 kolom `HARI & TANGGAL` | `WAKTU PELAKSANAAN` | `STATUS & AKSES TIKET` di baris bawah.
+       - Mode Rombongan: Kartu terpadu memuat pita 3 kolom logistik (`HARI & TANGGAL` | `WAKTU ACARA` | `LOKASI KEGIATAN`), sub-header `DAFTAR PESERTA ROMBONGAN`, serta tabel manifest penuh ber-lencana nomor urut `01..06` dan pil `HADIR` per peserta.
+     - **Band 4A (Voucher Dua-Warna & Stempel Verifikasi):** Mengganti tag biasa dengan kartu voucher fisik dua-warna (stub kiri zamrud `#113e32` berbintang + garis perforasi emas + label kupon) di sisi kiri, diimbangi lencana garis putus-putus `TERVERIFIKASI QR RESMI` rata kanan di `X = 1160`.
+     - **Band 4B (Footer Asimetris Samping Bunga):** Garis emas berpangkal berlian (`X = 304..1160`) yang membingkai alami Poinsettia kiri bawah tanpa garis menggantung, diikuti kalimat instruksi miring & domain resmi.
+  3. **Penyempurnaan Simetri Stub Kanan (`lib/tickets/render-ticket-png.ts`, `components/admin/tiket/GaleriDesainTiket.tsx`):**
+     - Mengganti siku terputus pada kotak QR dengan bingkai emas utuh bersudut cekung (*concave notched frame*) senada cover utama + kapsul `PINDAI KODE QR`.
+     - Menambahkan *dotted leader lines* emas halus di antara label dan nilai metadata, mempertinggi plat Barcode 1D + kode seri terpadu (`142px`), memusatkan footer `STUB KONTROL PANITIA`, dan memperbarui cache-buster pratinjau ke `&v=9`.
+  4. **Verifikasi Kualitas:**
+     - Lulus `npm test` (**11 test files, 153/153 unit test lulus 100%**, termasuk verifikasi pindai balik `jsQR` & `decodeCode128FromRgba`), `npm run typecheck` (`0` error), `npm run lint` (`0` error, `0` warning), dan `npm run build` (`exit code 0`).
+* **Impact:**
+  - Seluruh ruang kosong yang canggung dan ketidaksejajaran sumbu kiri hilang tuntas; tiket Natal kini tampil padat-proporsional, rapi terbingkai, dan profesional baik untuk pendaftar individu maupun rombongan.
+
+
+## [DONE] Audit Anti-AI-Slop & Perombakan Pure Print Swiss-Editorial T-Grid E-Tiket Natal (`v10`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Audit menyeluruh dan penghapusan total seluruh pola visual *AI slop* / *SaaS dashboard* pada E-Tiket **Spesial Perayaan Natal (`natal`)**, digantikan oleh arsitektur cetak murni **Swiss-Classical Asymmetric T-Grid (`v10`)** di atas cover asli (`public/tickets/etiket-natal-bg.jpg`).
+* **Technical Implementation:**
+  1. **Temuan Audit Anti-AI-Slop yang Dihapus Total (`lib/tickets/render-ticket-png.ts`, `components/tiket/KartuETiket.tsx`):**
+     - Menghapus seluruh kotak Bento bersudut bulat (`roundRect` kartu tengah, kartu perwakilan, serta kotak garis putus-putus `TERVERIFIKASI QR RESMI`) yang menyerupai komponen UI aplikasi web di dalam bingkai cetak klasik.
+     - Menghapus seluruh taburan ikon bintang empat sisi, berlian dekoratif, titik status SaaS, pil hijau mint `HADIR`, serta kupon dua-warna bergaya widget aplikasi.
+     - Menghapus seluruh kalimat pengisi generik (*filler copy*: `"UNDANGAN & TANDA MASUK..."`, `"Waktu Indonesia Barat"`, `"Harap hadir 15 menit..."`, `"Tunjukkan E-Tiket resmi ini..."`, `"PINDAI KODE QR"`, `"STUB KONTROL PANITIA"`, `"Simpan hingga acara selesai"`) dan duplikasi nomor seri/status di kartu kiri.
+  2. **Arsitektur Pure Print Asymmetric T-Grid (`lib/tickets/render-ticket-png.ts`):**
+     - **Masthead Cetak Murni (`Y = 118..154`):** Baris tipografi bersih `ROHKRIS SMK PLUS PELITA NUSANTARA` di kiri dan `E-TIKET RESMI` (atau `E-TIKET ROMBONGAN / N PESERTA`) di kanan di atas garis rambut emas tunggal `1.4px`.
+     - **Tajuk Skala Poster:** Judul kegiatan dalam `DM Serif Display` (`82px` individu; `54px` rombongan berdampingan dengan kolom Perwakilan Pendaftar yang dipisahkan garis vertikal tipis).
+     - **T-Grid Asimetris (`vSplitX = 476` / `468`):**
+       - Sisi kiri garis vertikal menempatkan blok Tanggal & Jam (`19 Desember 2026` + `17.00-21.00 WIB`) tepat di atas kuadran ornamen Poinsettia (`Y = 680..964`), sehingga ilustrasi bunga mendapat kuadran galeri khusus tanpa tabrakan maupun lompatan indentasi.
+       - Sisi kanan garis vertikal (`X = 514..1148`) menyusun 3 tingkat editorial terbuka dengan garis rambut emas tipis: Peserta Terdaftar (atau daftar peserta rombongan 2-baris per anggota bebas teks terpotong `...`), Lokasi Kegiatan, serta Tag Fasilitas bersudut cetak tegas (`4px`) + domain resmi.
+     - **Stub Kanan Simetris & Murni:** Kotak QR bersih berbingkai garis rambut tunggal `0px` tanpa pil teks, metadata Swiss tabular murni, plat Barcode 1D bersudut `4px` selebar penuh kotak QR, dan kode seri monospasi tunggal rata tengah di bawahnya; cache-buster dinaikkan ke `&v=10`.
+  3. **Verifikasi Kualitas:**
+     - Lulus `npm test` (**11 test files, 153/153 unit test lulus 100%**, termasuk pindai balik `jsQR` & `decodeCode128FromRgba`), `npm run typecheck` (`0` error), `npm run lint` (`0` error, `0` warning), dan `npm run build` (`exit code 0`).
+* **Impact:**
+  - E-Tiket Natal kini bebas 100% dari kesan desain generik AI (*zero AI slop*), tampil autentik layaknya tiket cetak panggung/gala profesional buatan desainer grafis manusia, tanpa ruang kosong janggal dan tanpa teks terpotong.
+
+
+## [DONE] Revisi Menyeluruh Operasional, Hierarki Linier, Kontras Ponsel, & Validasi Scanner E-Tiket Natal (`v11`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Pemenuhan 100% seluruh poin **Kritik Desain E-Tiket Natal Rohkris 2026** (Prioritas **P0, P1, P2, P3**, rekomendasi susunan panel kiri & kanan, serta **12 Butir Checklist Final**) pada desain E-Tiket **Spesial Perayaan Natal (`natal`)** tanpa mengubah sedikit pun berkas cover asli `public/tickets/etiket-natal-bg.jpg`.
+* **Technical Implementation:**
+  1. **P0 — Validasi Sistem Pemindaian, Entropi Kode Unik, & Data Resmi Database (`lib/tickets/ticket-code.ts`, `app/(public)/tiket/[code]/png/route.ts`, `lib/tickets/email-assets.ts`, `tests/unit/ticket-designs.test.ts`):**
+     - Memperbaiki entropi CSPRNG pada `generateTicketCode()` menjadi `randomBytes(6)` independen ($32^6 > 1,07$ miliar kombinasi bebas bias modulo, dilindungi ganda oleh `generateUniqueTicketCodeInTx` dan `UNIQUE KEY event_tickets_code_uq`).
+     - Menguji berkas PNG final utuh (`1800 x 1037 px`) maupun hasil *downscale* simulasi kamera/layar ponsel (`960 x 553 px` dan `720 x 415 px`) langsung melalui mesin pemindai produksi panitia `decodeTicketFromImageData()`, `jsQR`, `verifyScannedQrSignature()` (HMAC-SHA256 `timingSafeEqual`), `parseScannedTicketCode()`, serta `decodeCode128FromRgba()` (ISO/IEC 15417 Code-128B).
+     - Menghubungkan kolom resmi `events.contact_info` ke perender tiket (`contactInfo?: string | null`) tanpa pernah menambahkan aturan operasional atau nomor kontak fiktif apabila kolom tersebut belum diisi panitia.
+  2. **P1 — Alur Baca Linier 1 Sumbu Utuh (`1 -> 6`), Kontras WCAG AAA Layar Ponsel, & Panel Kanan Check-In Mandiri (`lib/tickets/render-ticket-png.ts`):**
+     - Berdasarkan pemetaan kontur piksel Poinsettia (`Y = 104..790` memiliki `maxFloralX <= 117`), seluruh 6 blok utama panel kiri disatukan pada **sumbu vertikal tunggal tak terputus `leftX = 148..1148`**: (1) Emblem resmi salib Rohkris + `ROHKRIS SMK PLUS PELITA NUSANTARA` (`19px Bold`); (2) Judul kegiatan proporsional maksimal 2 baris (`DM Serif Display Regular 56px`); (3) Nama Peserta sebagai fokus personal utama (`Poppins Bold 46px` + kelas/instansi `22px SemiBold`, atau daftar rombongan kontras tinggi); (4) Tanggal & Jam terpadu (`29px Bold`); (5) Lokasi Kegiatan (`26px Bold`); (6) Fasilitas Termasuk (`18px SemiBold` di atas kartu putih `#ffffff` bersudut `6px`) diiringi footer situs resmi `rohkrissmkpluspnb.biz.id` (`19px Bold`) dan kontak panitia opsional di zona bebas bunga (`X = 312..1148, Y = 902`).
+     - Mengganti warna label emas pucat berkontras rendah dengan Hijau Hutan Gelap `#1e3f33` (`10.10:1` AAA) dan `#0b221b` (`14.55:1` AAA) di atas krem `#f4efe4`, serta mempertegas garis perforasi vertikal (`#e8cf92`, `2.4px` putus-putus) di antara takik sobekan atas dan bawah.
+     - Menyusun panel kanan verifikasi mandiri (`1 -> 7`): label `TIKET CHECK-IN` (`16px Bold`), QR Code `#0d0d0f` di atas putih murni `#ffffff` (`19.42:1` AAA) ber-*quiet zone* lega, instruksi `Pindai saat registrasi` (`16px SemiBold`), ringkasan Tanggal/Waktu/Status konsisten, Barcode 1D ISO Code-128B di atas `#ffffff` (`radius 6px`), serta kode tiket teks besar `23px Mono #ffffff` (`11.75:1` AAA) berlabel `KODE TIKET CADANGAN`.
+  3. **P2 & P3 — Disiplin 2 Keluarga Font & Konsistensi Penuh Tanggal/Waktu (`lib/tickets/visual.ts`, `components/tiket/KartuETiket.tsx`, `lib/tickets/designs.ts`, `components/admin/tiket/GaleriDesainTiket.tsx`):**
+     - Membatasi tipografi hanya pada `DM Serif Display Regular` (khusus judul acara, tanpa varian *italic* dekoratif) dan `Poppins` (seluruh informasi operasional) + `JetBrains Mono` khusus kode tiket alfanumerik.
+     - Menambahkan `fullDateLabel` (`"Sabtu, 19 Desember 2026"`), `longDateOnlyLabel` (`"19 Desember 2026"` — mengeliminasi ketidakkonsistenan singkatan `"19 Des 2026"`), dan `consistentTimeLabel` (`"17.00 - 21.00 WIB"`), menyelaraskan fallback HTML `KartuETiket`, serta memperbarui cache-buster pratinjau admin ke `&v=11`.
+  4. **Verifikasi Kualitas Menyeluruh:**
+     - Lulus `npm test` (**11 test files, 154/154 unit test lulus 100%**), `npm run typecheck` (`0` error), `npm run lint` (`0` error, `0` warning), audit karakter non-ASCII (`0` simbol dekoratif di seluruh berkas `.ts`/`.tsx`), dan `npm run build` (`exit code 0`).
+* **Impact:**
+  - E-Tiket Natal Rohkris 2026 kini siap penuh sebagai tiket operasional lapangan: tervalidasi secara matematis dan fungsional pada sistem scanner panitia, sangat tajam dibaca di layar ponsel ukuran 100%, konsisten secara tipografi dan penanggalan, bebas ornamen/teks karangan, serta tetap menjaga keutuhan 100% ilustrasi cover asli.
+
+
+## [DONE] Pembaruan Keamanan Next.js dari `16.4.2` ke `16.4.6`
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Upgrade keamanan `next` dan `eslint-config-next` dari `16.4.2` ke `16.4.6` beserta konfigurasi `experimental.agentUpgrade: "security"` (terintegrasi dari Pull Request #1 `eaf6509`)
+* **Technical Implementation:**
+  1. Menyelaraskan cabang `main` lokal ke `origin/main` (`eaf6509`) tanpa menimpa perubahan lokal E-Tiket.
+  2. Memperbarui `next` dan `eslint-config-next` ke `16.4.6` pada `package.json` dan `package-lock.json` dengan tetap mempertahankan dependensi perender tiket (`opentype.js`, `jpeg-js`, `jsqr`, `@stacksjs/ts-webp`).
+  3. Menambahkan `experimental.agentUpgrade: "security"` pada `next.config.ts` di samping konfigurasi `transpilePackages` dan `output: "standalone"`.
+* **Impact:**
+  - Server pengembangan dan build produksi berjalan di atas Next.js `16.4.6` tanpa peringatan celah keamanan (*security advisory*).
+
+
+## [DONE] Penyempurnaan Logo Resmi Rohkris Asli, Pembesaran QR/Barcode, & Sudut Kotak Melengkung E-Tiket Natal (`v12`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Penggantian ikon salib sintetis dengan logo resmi asli `public/Logo.png`, penghapusan teks di dalam kotak QR (`TIKET CHECK-IN` & `Pindai saat registrasi`), pembesaran ukuran QR Code dan Barcode 1D, serta penghalusan seluruh sudut kotak menjadi melengkung (*rounded corners*) pada E-Tiket **Spesial Perayaan Natal (`natal`)**.
+* **Technical Implementation:**
+  1. **Pemuatan Aset Publik & Supersampling Logo Resmi (`lib/tickets/canvas2d.ts`, `lib/tickets/render-ticket-png.ts`):**
+     - Menambahkan `loadPublicImage()` dan metode rasterisasi `drawImageAreaFit()` berbasis *premultiplied-alpha area-box supersampling* pada `SoftwareCanvas2D` agar logo garis tipis `public/Logo.png` (`512x512`) tetap tajam tanpa gerigi pada ukuran `56x56 px` bersudut melengkung (`radius = 12px`).
+  2. **Kotak QR Melengkung Mulus & Pembesaran QR + Barcode (`lib/tickets/render-ticket-png.ts`):**
+     - Menutup sudut siku krem bawaan cover di empat pojok kotak QR menggunakan sampling tekstur marun asli di sebelahnya tanpa memodifikasi berkas `public/tickets/etiket-natal-bg.jpg`, lalu menggambar kotak putih `#ffffff` bersudut melengkung halus (`radius = 28px`).
+     - Menghapus teks `TIKET CHECK-IN` dan `Pindai saat registrasi`, serta memperbesar ukuran modul QR Code (`8px/modul`, bidang gelap `296x296 px` terpusat penuh) dan kotak Barcode 1D (`124px` tinggi, batang `94px`, `radius = 18px`) maupun kotak fasilitas (`radius = 12px`).
+  3. **Penyelarasan UI & Pengujian (`components/admin/tiket/GaleriDesainTiket.tsx`, `components/tiket/KartuETiket.tsx`, `lib/tickets/designs.ts`, `tests/unit/ticket-designs.test.ts`):**
+     - Menaikkan cache-buster pratinjau ke `&v=12`, menyelaraskan fallback HTML `KartuETiket` dengan `/Logo.png` dan kotak QR melengkung tanpa teks tambahan, serta memverifikasi kelulusan scanner `decodeTicketFromImageData`, `jsQR`, dan `decodeCode128FromRgba`.
+* **Impact:**
+  - Identitas organisasi tampil autentik menggunakan logo resmi Rohkris SMK Plus Pelita Nusantara, sementara area pindai QR dan Barcode menjadi jauh lebih besar, bersih, dan estetis dengan sudut melengkung mulus.
+
+
+## [DONE] Penghapusan Latar Belakang Putih pada Logo Resmi Rohkris di E-Tiket Natal (`v13`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Ekstraksi logo resmi Rohkris berlatar transparan penuh (`public/tickets/logo-rohkris-clean.png`) tanpa kotak putih pembungkus di atas kertas krem tiket Natal.
+* **Technical Implementation:**
+  1. Membangun aset transparan `public/tickets/logo-rohkris-clean.png` (`490x490 px` RGBA) dari `public/Logo.png` menggunakan *connected-component flood-fill* dan *unpremultiplied black-ink alpha matting* (menghilangkan latar putih luar, lubang huruf, dan halo pinggiran putih sekaligus mempertahankan warna putih bersih pada tiga segmen halaman Alkitab terbuka).
+  2. Menghapus gambar latar `roundRect` putih dan garis tepi di sekitar logo pada `renderNatalTicketPng()` di `lib/tickets/render-ticket-png.ts` serta fallback `KartuETiket.tsx`, lalu menaikkan cache-buster pratinjau ke `&v=13`.
+* **Impact:**
+  - Logo resmi Rohkris kini menyatu langsung di atas kertas krem tiket Natal secara alami tanpa kotak latar belakang putih.
+
+
+## [DONE] Penambahan Blok Pengesahan & Tanda Tangan Kaligrafi Ketua Pelaksana E-Tiket Natal (`v14`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Pengisian ruang kanan bawah panel utama E-Tiket Natal dengan blok pengesahan resmi **Hormat kami, Ketua Pelaksana — Benedicta Aurellia Ferdian** lengkap dengan goresan tanda tangan kaligrafi pena miring.
+* **Technical Implementation:**
+  1. **Aset Font Kaligrafi Tanda Tangan (`public/fonts/ticket/Allison-Regular.ttf`, `lib/tickets/canvas2d.ts`):**
+     - Menambahkan font tanda tangan kursif resmi Google Fonts berlisensi SIL OFL (`Allison-Regular.ttf`) ke bundel tiket lokal serta memperluas metode `fillText()` dengan opsi rotasi vektor `angleDeg` untuk kemiringan tanda tangan alami (`-4` derajat).
+  2. **Tata Letak Seimbang Kuadran Bawah (`lib/tickets/render-ticket-png.ts`, `components/tiket/KartuETiket.tsx`, `components/admin/tiket/GaleriDesainTiket.tsx`):**
+     - Menempatkan blok pengesahan (`Hormat kami,`, tanda tangan kaligrafi + garis ayun pena halus, **Benedicta Aurellia Ferdian**, garis emas `#8f7236`, dan jabatan `Ketua Pelaksana`) rata sumbu kanan di `rightX = 1148` dengan *baseline* bawah sejajar persis (`Y = 902`) terhadap domain resmi `rohkrissmkpluspnb.biz.id` di sisi kiri bawah (`X = 312`, aman dari ornamen Poinsettia).
+     - Memperbarui parameter cache-buster pratinjau ke `&v=14` dan memverifikasi kelulusan seluruh pengujian unit, `tsc --noEmit`, dan `eslint`.
+* **Impact:**
+  - Ruang kosong kanan bawah kini terisi secara proporsional, seimbang, dan menambah keabsahan resmi E-Tiket Perayaan Natal Rohkris 2026 tanpa mengganggu keterbacaan informasi utama maupun area dekorasi.
+
+
+## [DONE] Revisi Terarah E-Tiket Natal Rohkris 2026 Berdasarkan Audit Desain & Integrasi Logo Sekolah (`v15`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Penyempurnaan menyeluruh E-Tiket **Spesial Perayaan Natal (`natal`)** menindaklanjuti **Audit Desain E-Tiket Natal Rohkris 2026 (Seksi 1 s.d. 12, Prioritas P0-P3)** serta penambahan logo perisai resmi institusi **SMK Plus Pelita Nusantara** berdampingan dengan logo Rohkris tanpa memodifikasi sedikit pun ilustrasi cover utama `public/tickets/etiket-natal-bg.jpg`.
+* **Technical Implementation:**
+  1. **Aset Logo Resmi Institusi Sekolah (`public/tickets/logo-smk-pnb-clean.png`, `lib/tickets/render-ticket-png.ts`):**
+     - Mengekstrak logo perisai resmi **SMK Plus Pelita Nusantara** (`155x155 px` RGBA rasio `1:1` murni) menggunakan *outer-border flood-fill* di luar batas perisai `#415163` sehingga seluruh elemen putih dan warna di dalam perisai (`SMK PLUS`, ikon Wi-Fi, laptop, buku, bendera Merah Putih, sayap emas, dan `PELITA NUSANTARA`) terjaga 100% utuh.
+     - Menyusun *dual-logo header* institusi + komunitas (`52x52 px` per logo dengan *clear space* aman) berdampingan dengan `ROHKRIS SMK PLUS PELITA NUSANTARA` (`18px Bold`) dan lencana jenis tiket di kanan.
+  2. **Hierarki Berbasis Whitespace, Pemenggalan Judul Seimbang, & Jalur Perforasi Sobekan (`lib/tickets/canvas2d.ts`, `lib/tickets/render-ticket-png.ts`):**
+     - Menambahkan helper `wrapBalancedLines()` pada `SoftwareCanvas2D` sehingga judul kegiatan terbagi proporsional pada dua baris (`"Ibadah & Perayaan Natal"` / `"Bersama Rohkris 2026"`, menghilangkan pemenggalan baris pendek `"Rohkris 2026"`).
+     - Menghapus 3 dari 4 garis emas horizontal buatan kode di panel kiri (digantikan *whitespace* vertikal terukur dan satu pembatas netral halus `rgba(30, 63, 51, 0.22)`), mengubah label menjadi `NAMA PESERTA` (`16px Bold`, `letterSpacingEm: 0.06`), serta mengganti garis bawah nama Ketua Pelaksana menjadi netral `rgba(11, 34, 27, 0.42)` agar tiket tidak terasa seperti formulir bergaris.
+     - Menggambar deretan lubang perforasi sobekan (`#f3f3f1`, radius `3.3px` setiap `19px`) sepanjang `stubX` yang menyambung *punch notch* atas dan bawah secara meyakinkan.
+  3. **Kejelasan Operasional Panel Check-In, Eksplisitasi `ID TIKET`, & Konteks Situs Resmi (`lib/tickets/render-ticket-png.ts`, `components/tiket/KartuETiket.tsx`, `lib/tickets/designs.ts`, `components/admin/tiket/GaleriDesainTiket.tsx`):**
+     - Mempertahankan kotak putih QR melengkung tetap besar dan bersih (`359x359 px`, QR murni `296x296 px` tanpa teks di dalam kotak putih), lalu menempatkan instruksi eksplisit `TUNJUKKAN QR SAAT REGISTRASI` (`13.5px Bold #f5deb3`) pada pita marun tepat di bawah kotak QR (`Y = 487`).
+     - Menampilkan kolom eksplisit **`ID TIKET`** (`ROH-NATAL-...`, `19px Mono`) langsung pada **panel utama kiri** (di sebelah kanan tag fasilitas untuk mode Individu maupun Rombongan) sekaligus mengganti label `"KODE TIKET CADANGAN"` di panel kanan menjadi **`ID TIKET`**.
+     - Memberi label konteks `INFORMASI & PORTAL RESMI` di atas `rohkrissmkpluspnb.biz.id` (`X = 312`, aman dari ornamen Poinsettia), menyelaraskan komponen fallback `KartuETiket.tsx`, dan memperbarui *cache-buster* galeri ke `&v=15`.
+  4. **Uji Ketahanan Kompresi Aplikasi Pesan & Verifikasi Produksi (`tests/unit/ticket-designs.test.ts`):**
+     - Menambahkan pengujian simulasi kompresi *lossy* aplikasi pesan instan (re-encode PNG hasil render ke **JPEG kualitas 65% pada lebar `1152px`** via `jpeg-js` lalu dekode balik ke `decodeTicketFromImageData()` dan `verifyScannedQrSignature()`), melengkapi uji pindai pada `1800px`, `960px`, dan `720px`.
+     - Lulus `npm test` (**11 test files, 154/154 unit test lulus 100%**), audit karakter ASCII (`0` simbol non-ASCII pada berkas `.ts`/`.tsx`), `npm run typecheck` (`0` error), `npm run lint` (`0` error, `0` warning), dan `npm run build` (`exit code 0` di Next.js `16.4.6`).
+* **Impact:**
+  - E-Tiket Natal Rohkris 2026 kini tampil jauh lebih tenang, terstruktur sebagai alat masuk operasional resmi sekolah dan Rohkris, memiliki petunjuk pemindaian dan `ID TIKET` yang langsung dipahami peserta maupun panitia, serta terbukti tahan dipindai meskipun dikirim melalui kompresi gambar aplikasi pesan.
+
+
+## [DONE] Penghapusan Teks Alamat Web di Bagian Bawah E-Tiket Natal (`v16`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Penghapusan teks `INFORMASI & PORTAL RESMI` / `rohkrissmkpluspnb.biz.id` dari bagian bawah E-Tiket **Spesial Perayaan Natal (`natal`)** agar ruang bawah kartu dan area ornamen bunga Poinsettia bersih sepenuhnya.
+* **Technical Implementation:**
+  1. Menghapus render teks `INFORMASI & PORTAL RESMI` dan `rohkrissmkpluspnb.biz.id` pada `renderNatalTicketPng()` di `lib/tickets/render-ticket-png.ts` (serta menyelaraskan posisi opsional `KONTAK PANITIA` rata kiri `leftX = 148` tepat di bawah baris fasilitas apabila diatur pada database).
+  2. Menghapus teks portal web pada mode Natal di komponen fallback `components/tiket/KartuETiket.tsx` dan menaikkan *cache-buster* pratinjau galeri pada `components/admin/tiket/GaleriDesainTiket.tsx` ke `&v=16`.
+  3. Memperbarui pengujian `tests/unit/ticket-designs.test.ts` serta memverifikasi kelulusan Vitest, `npm run typecheck`, dan `npm run lint` tanpa galat.
+* **Impact:**
+  - Bagian bawah panel utama E-Tiket Natal kini tampak jauh lebih bersih, lega, dan selaras tanpa teks tanggung di dekat ornamen Poinsettia kiri bawah.

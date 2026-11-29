@@ -2,6 +2,7 @@
 
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import { BilahAksiForm, SubmitButton } from "@/components/admin/Feedback";
@@ -23,11 +24,17 @@ import {
   IconFile,
   IconImage,
   IconInfo,
+  IconTicket,
   IconUsers,
 } from "@/components/ui/Icons";
 import type { ActionResult } from "@/lib/actions/helpers";
 import { toDatetimeLocalValue } from "@/lib/format/date";
 import { EVENT_CATEGORIES, type EventRow } from "@/lib/db/types";
+import {
+  TICKET_DESIGNS,
+  normalizeTicketDesign,
+  type TicketDesignId,
+} from "@/lib/tickets/designs";
 import { slugify } from "@/lib/validation/schemas";
 
 const KATEGORI_OPTIONS = EVENT_CATEGORIES.map((k) => ({ value: k, label: k }));
@@ -67,6 +74,9 @@ export function FormEvent({
   const [coverUrl, setCoverUrl] = useState(event?.cover_image_url ?? "");
   const [modePendaftaran, setModePendaftaran] = useState<"external" | "internal">(
     event?.registration_mode ?? "external",
+  );
+  const [desainTiket, setDesainTiket] = useState<TicketDesignId>(
+    normalizeTicketDesign(event?.ticket_design),
   );
 
   const err = state && !state.ok ? state.fieldErrors : undefined;
@@ -267,6 +277,100 @@ export function FormEvent({
             )}
           </div>
         ) : null}
+
+        <fieldset className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <legend className="flex items-center gap-2 text-sm font-semibold text-navy-950">
+                <IconTicket className="size-4 text-navy-700" />
+                Pilih Desain Tiket
+              </legend>
+              <p className="mt-0.5 text-xs text-navy-600">
+                Desain ini dipakai untuk E-Tiket web, unduhan PNG/PDF, dan lampiran email peserta pada kegiatan ini.
+              </p>
+            </div>
+            <Link
+              href="/admin/desain-tiket"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy-800 underline underline-offset-4 hover:text-navy-950"
+            >
+              Lihat Katalog Desain Tiket
+              <IconArrowUpRight className="size-3.5" />
+            </Link>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {TICKET_DESIGNS.map((desain) => {
+              const dipilih = desainTiket === desain.id;
+              return (
+                <label
+                  key={desain.id}
+                  className="relative flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-navy-200 bg-white p-4 transition-[border-color,background-color] duration-150 ease-out hover:border-navy-300 has-checked:border-navy-950 has-checked:bg-gold-50 has-focus-visible:ring-4 has-focus-visible:ring-gold-200"
+                >
+                  <div className="flex items-start gap-3">
+                    <input
+                      type="radio"
+                      name="ticket_design"
+                      value={desain.id}
+                      checked={dipilih}
+                      onChange={() => setDesainTiket(desain.id)}
+                      className="mt-1 size-4 shrink-0 accent-navy-950"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-md font-semibold text-navy-950">
+                          {desain.name}
+                        </span>
+                        <span className="rounded-full bg-navy-950 px-2 py-0.5 text-[10px] font-bold tracking-wider text-gold-200 uppercase">
+                          {desain.badge}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-navy-600">
+                        {desain.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-navy-100 pt-2.5 pl-7">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="size-4 rounded-full ring-1 ring-navy-950/20"
+                        style={{ backgroundColor: desain.swatches.primary }}
+                        title="Warna dasar kartu"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="size-4 rounded-full ring-1 ring-navy-950/20"
+                        style={{ backgroundColor: desain.swatches.accent }}
+                        title="Warna aksen lencana"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="size-4 rounded-full ring-1 ring-navy-950/20"
+                        style={{ backgroundColor: desain.swatches.stub }}
+                        title="Warna stub kanan"
+                      />
+                      <span className="ml-1 text-[11px] font-medium text-navy-500">
+                        {desain.shortLabel}
+                      </span>
+                    </div>
+                    {dipilih ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-navy-950">
+                        <IconCheck className="size-3.5" />
+                        Aktif
+                      </span>
+                    ) : null}
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+          {err?.ticket_design ? (
+            <p role="alert" className="text-xs font-medium text-danger-700">
+              {err.ticket_design.join(" ")}
+            </p>
+          ) : null}
+        </fieldset>
 
         <SelectField
           id="registration_status"

@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // Driver MySQL dimuat langsung dari node_modules, tidak di-bundle.
   serverExternalPackages: ["mysql2", "nodemailer"],
+  transpilePackages: ["@stacksjs/ts-webp"],
   experimental: {
     agentUpgrade: "security",
     serverActions: {

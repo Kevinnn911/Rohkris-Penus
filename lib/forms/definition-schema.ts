@@ -13,6 +13,11 @@
 
 import { z } from "zod";
 
+import {
+  COLLECTIVE_DEFAULT_MAX_PARTICIPANTS,
+  COLLECTIVE_HARD_MAX_PARTICIPANTS,
+  COLLECTIVE_MIN_PARTICIPANTS,
+} from "@/lib/forms/collective";
 import { FORM_ID_PATTERN } from "@/lib/forms/ids";
 import {
   FILE_KINDS,
@@ -24,6 +29,12 @@ import {
   type FormTarget,
   isQuestion,
 } from "@/lib/forms/types";
+import {
+  WHATSAPP_MESSAGE_MAX_LENGTH,
+  WHATSAPP_URL_MAX_LENGTH,
+  isValidWhatsappInviteUrl,
+} from "@/lib/forms/whatsapp";
+import { TICKET_DESIGN_IDS } from "@/lib/tickets/designs";
 
 const id = z.string().regex(FORM_ID_PATTERN, { error: "Id tidak valid." });
 
@@ -299,7 +310,7 @@ export function parseDefinition(
   };
 }
 
-/** Bagian yang tidak bisa dicapai dari bagian pertama — peringatan, bukan galat. */
+/** Bagian yang tidak bisa dicapai dari bagian pertama - peringatan, bukan galat. */
 export function unreachableSections(def: FormDefinition): string[] {
   const indeks = new Map(def.sections.map((s, i) => [s.id, i]));
   const tercapai = new Set<number>([0]);
@@ -313,7 +324,6 @@ export function unreachableSections(def: FormDefinition): string[] {
     if (cabang && (cabang.kind === "multiple_choice" || cabang.kind === "dropdown")) {
       for (const o of cabang.options) tujuan.add(o.goTo ?? bawaan);
       if (cabang.kind === "multiple_choice" && cabang.other) tujuan.add(cabang.otherGoTo ?? bawaan);
-      // Pertanyaan bercabang yang tidak wajib bisa dilewati => tujuan bawaan juga mungkin.
       if (!cabang.required) tujuan.add(bawaan);
     } else {
       tujuan.add(bawaan);
@@ -358,6 +368,7 @@ export const formSettingsSchema = z
       .nullable()
       .transform((value) => (value ? value : null)),
     ticketEnabled: z.boolean().default(true),
+    ticketDesign: z.enum(TICKET_DESIGN_IDS).default("classic"),
     ticketNameQuestionId: z.string().trim().nullable().default(null),
     ticketRedemptionMode: z.enum(["flexible", "all_in_one"]).default("flexible"),
     ticketBenefitsConfig: z
@@ -376,21 +387,80 @@ export const formSettingsSchema = z
         }),
       )
       .default([{ key: "konsumsi", name: "Kupon Konsumsi" }]),
+    whatsappEnabled: z.boolean().default(false),
+    whatsappUrl: z
+      .string()
+      .trim()
+      .max(WHATSAPP_URL_MAX_LENGTH, {
+        error: `Tautan WhatsApp maksimal ${WHATSAPP_URL_MAX_LENGTH} karakter.`,
+      })
+      .nullable()
+      .default(null)
+      .transform((value) => (value ? value : null)),
+    whatsappMessage: z
+      .string()
+      .trim()
+      .max(WHATSAPP_MESSAGE_MAX_LENGTH, {
+        error: `Pesan ajakan WhatsApp maksimal ${WHATSAPP_MESSAGE_MAX_LENGTH} karakter.`,
+      })
+      .nullable()
+      .default(null)
+      .transform((value) => (value ? value : null)),
+    collectiveEnabled: z.boolean().default(false),
+    collectiveTicketMode: z.enum(["group_single", "per_participant"]).default("group_single"),
+    collectiveMaxParticipants: z
+      .number()
+      .int()
+      .min(COLLECTIVE_MIN_PARTICIPANTS, { error: `Minimal ${COLLECTIVE_MIN_PARTICIPANTS} peserta.` })
+      .max(COLLECTIVE_HARD_MAX_PARTICIPANTS, {
+        error: `Maksimal ${COLLECTIVE_HARD_MAX_PARTICIPANTS} peserta per kiriman.`,
+      })
+      .default(COLLECTIVE_DEFAULT_MAX_PARTICIPANTS),
+    collectiveRepPhoneQuestionId: z
+      .string()
+      .trim()
+      .max(16)
+      .nullable()
+      .default(null)
+      .transform((value) => (value ? value : null)),
+    collectiveParticipantsQuestionId: z
+      .string()
+      .trim()
+      .max(16)
+      .nullable()
+      .default(null)
+      .transform((value) => (value ? value : null)),
   })
   .superRefine((s, ctx) => {
     if (s.limitOnePerEmail && !s.collectEmail) {
       ctx.addIssue({
         code: "custom",
-        message: "Aktifkan “Kumpulkan email” untuk membatasi satu respons per email.",
+        message: 'Aktifkan "Kumpulkan email" untuk membatasi satu respons per email.',
         path: ["limitOnePerEmail"],
       });
     }
     if (s.sendConfirmation && !s.collectEmail) {
       ctx.addIssue({
         code: "custom",
-        message: "Aktifkan “Kumpulkan email” untuk mengirim salinan jawaban.",
+        message: 'Aktifkan "Kumpulkan email" untuk mengirim salinan jawaban.',
         path: ["sendConfirmation"],
       });
+    }
+    if (s.whatsappEnabled) {
+      if (!s.whatsappUrl) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Masukkan tautan Grup atau Saluran WhatsApp ketika fitur undangan diaktifkan.",
+          path: ["whatsappUrl"],
+        });
+      } else if (!isValidWhatsappInviteUrl(s.whatsappUrl)) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "Gunakan tautan HTTPS resmi WhatsApp (mis. https://chat.whatsapp.com/... atau https://whatsapp.com/channel/...).",
+          path: ["whatsappUrl"],
+        });
+      }
     }
     const seenBenefitKeys = new Set<string>();
     s.ticketBenefitsConfig.forEach((b, idx) => {
@@ -398,7 +468,7 @@ export const formSettingsSchema = z
       if (seenBenefitKeys.has(k)) {
         ctx.addIssue({
           code: "custom",
-          message: `Kunci kupon “${b.key}” tidak boleh sama.`,
+          message: `Kunci kupon "${b.key}" tidak boleh sama.`,
           path: ["ticketBenefitsConfig", idx, "key"],
         });
       }
@@ -413,12 +483,21 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   quota: null,
   collectEmail: true,
   limitOnePerEmail: false,
-  allowEdit: true,
-  sendConfirmation: false,
+  allowEdit: false,
+  sendConfirmation: true,
   confirmationMessage: null,
   consentText: DEFAULT_CONSENT_TEXT,
   ticketEnabled: true,
+  ticketDesign: "classic",
   ticketNameQuestionId: null,
   ticketRedemptionMode: "flexible",
   ticketBenefitsConfig: [{ key: "konsumsi", name: "Kupon Konsumsi" }],
+  whatsappEnabled: false,
+  whatsappUrl: null,
+  whatsappMessage: null,
+  collectiveEnabled: false,
+  collectiveTicketMode: "group_single",
+  collectiveMaxParticipants: COLLECTIVE_DEFAULT_MAX_PARTICIPANTS,
+  collectiveRepPhoneQuestionId: null,
+  collectiveParticipantsQuestionId: null,
 };

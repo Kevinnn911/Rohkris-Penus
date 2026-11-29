@@ -26,7 +26,7 @@ function getPublicOrigin(request: NextRequest): string {
   }
 
   return process.env.NODE_ENV === "production"
-    ? "https://rohkrissmkpenus.web.id"
+    ? "https://rohkrissmkpluspnb.biz.id"
     : "http://localhost:3000";
 }
 

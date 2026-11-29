@@ -78,7 +78,7 @@ export function getSiteUrl(): string {
       ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
       : undefined) ||
     (process.env.NODE_ENV === "production"
-      ? "https://rohkrissmkpenus.web.id"
+      ? "https://rohkrissmkpluspnb.biz.id"
       : "http://localhost:3000");
 
   return raw.replace(/\/+$/, "");

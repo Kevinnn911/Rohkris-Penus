@@ -1,3 +1,5 @@
+// File: app/(public)/kegiatan/[slug]/daftar/page.tsx
+
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
@@ -14,7 +16,11 @@ import { formatTanggal } from "@/lib/format/date";
 // Selalu dinamis: status kuota/jadwal & token anti-spam harus segar.
 export const dynamic = "force-dynamic";
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
   const { slug } = await params;
   const event = await getEventBySlug(slug);
   return {
@@ -38,7 +44,9 @@ export default async function DaftarPage({ params }: { params: Promise<{ slug: s
     <PageHeader
       eyebrow="Formulir pendaftaran"
       title={event.title}
-      description={definition?.intro ? <span className="whitespace-pre-line">{definition.intro}</span> : undefined}
+      description={
+        definition?.intro ? <span className="whitespace-pre-line">{definition.intro}</span> : undefined
+      }
       breadcrumb={[
         { href: "/", label: "Beranda" },
         { href: "/kegiatan", label: "Kegiatan" },
@@ -54,7 +62,7 @@ export default async function DaftarPage({ params }: { params: Promise<{ slug: s
     return (
       <>
         {header}
-        <div className="mx-auto max-w-2xl px-4 pb-8 pt-12 sm:px-6">
+        <div className="mx-auto max-w-2xl px-4 pt-12 pb-8 sm:px-6">
           <div className="rounded-panel border border-navy-200/80 bg-white px-6 py-10 text-center">
             <h2 className="text-xl font-semibold tracking-heading text-navy-950">{label.text}</h2>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-navy-600">
@@ -82,10 +90,11 @@ export default async function DaftarPage({ params }: { params: Promise<{ slug: s
   return (
     <>
       {header}
-      <div className="mx-auto max-w-2xl px-4 pb-8 pt-10 sm:px-6 sm:pt-12">
+      <div className="mx-auto max-w-4xl px-4 pt-10 pb-8 sm:px-6 sm:pt-12">
         {event.registration_close_at ? (
-          <p className="mb-6 text-sm text-navy-600">
-            Pendaftaran ditutup <span className="font-medium text-navy-950">{formatTanggal(event.registration_close_at)}</span>.
+          <p className="mx-auto mb-6 max-w-2xl text-sm text-navy-600">
+            Pendaftaran ditutup{" "}
+            <span className="font-medium text-navy-950">{formatTanggal(event.registration_close_at)}</span>.
           </p>
         ) : null}
         <FormulirPublik
@@ -93,6 +102,9 @@ export default async function DaftarPage({ params }: { params: Promise<{ slug: s
           token={token}
           collectEmail={form.collect_email}
           consentText={form.consent_text}
+          collectiveEnabled={Boolean(form.collective_enabled)}
+          collectiveTicketMode={form.collective_ticket_mode ?? "group_single"}
+          collectiveMaxParticipants={form.collective_max_participants ?? 20}
           onSubmit={kirim}
           backHref={kembali}
         />

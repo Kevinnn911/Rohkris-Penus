@@ -212,6 +212,8 @@ Bila ada pembaruan kode:
 1. **Bila pembaruan membawa berkas baru di `database/migrations/`**, jalankan berkas SQL migrasi tersebut terlebih dahulu di **phpMyAdmin** hanya pada database `akunanda_rohkris` → tab **Import**:
    - `database/migrations/2026-10-formulir-internal.sql` (untuk fitur Formulir Internal)
    - `database/migrations/2026-11-e-tiket-qr.sql` (untuk fitur E-Tiket Digital & Pemindai QR)
+   - `database/migrations/2026-11-whatsapp-formulir.sql` (untuk fitur Undangan Grup / Saluran WhatsApp fleksibel — juga memiliki auto-migrasi saat admin menyimpan pengaturan formulir)
+   - `database/migrations/2026-11-kolektif-perwakilan.sql` (untuk fitur Mode Pendaftaran Perwakilan / Kolektif, daftar anggota `ticket_participants`, dan kupon multi-peserta — aplikasi juga menjalankan auto-migrasi idempoten saat fitur diakses)
 2. Di komputer lokal:
    ```bash
    npm run build
@@ -358,29 +360,38 @@ Catatan:
 
 ---
 
-### E-Tiket Digital & Pemindai Kode QR Multi-Fungsi
+### E-Tiket Digital, Mode Perwakilan/Kolektif, & Pemindai Universal QR + Barcode 1D
 
 Kegiatan yang memakai **Formulir internal** dapat menerbitkan E-Tiket resmi
-berkode QR ber-signature HMAC SHA-256 untuk presensi kehadiran (*check-in*) dan
-penukaran kupon fasilitas (misalnya konsumsi, suvenir, photobooth).
+bergaya fisik *tear-off stub* dengan **QR Code** ber-signature HMAC SHA-256 dan
+**Barcode 1D standar ISO/IEC 15417 Code-128B** untuk presensi kehadiran (*check-in*)
+serta penukaran kupon fasilitas (misalnya konsumsi, suvenir, photobooth).
 
-1. **Satu kali**: jalankan `database/migrations/2026-11-e-tiket-qr.sql` pada
-   database lama (atau gunakan `database/schema.sql` untuk instalasi baru).
-2. Buka kegiatan → tab **Formulir** → sub-tab **Pengaturan** → aktifkan
-   **Terbitkan E-Tiket & Kode QR**.
-3. Pilih pertanyaan penentu nama peserta, mode penukaran (**Fleksibel Bertahap**
-   per pos atau **Semua Sekaligus / Otomatis**), serta daftar kupon/fasilitas.
-4. Saat peserta mendaftar:
-   - Layar selesai langsung menampilkan kartu **E-Tiket Digital** dengan tombol
-     **Unduh Gambar (PNG)** dan **Cetak / Simpan PDF**.
-   - Bila email konfirmasi aktif, kartu E-Tiket beserta gambar QR otomatis
-     dikirimkan ke surel peserta.
-5. **Tab Tiket** (`/admin/kegiatan/[id]/tiket`): memantau daftar tiket, status
-   kehadiran, kupon yang sudah ditukar, kirim ulang surel tiket, serta membuka
-   modal **Tiket Cadangan Server** bila peserta kehilangan tiket di lokasi acara.
-6. **Tab Pindai QR** (`/admin/kegiatan/[id]/scan`): antarmuka pemindai panitia
-   menggunakan kamera perangkat (ponsel/laptop) maupun *USB Barcode Scanner Gun*
-   dengan proteksi *anti-double-claim* dan isolasi lintas kegiatan.
+1. **Satu kali**: jalankan `database/migrations/2026-11-e-tiket-qr.sql` dan
+   `database/migrations/2026-11-kolektif-perwakilan.sql` pada database lama
+   (atau gunakan `database/schema.sql` untuk instalasi baru; sistem juga memiliki
+   auto-migrasi idempoten otomatis).
+2. Buka kegiatan → tab **Formulir** → sub-tab **Pengaturan**:
+   - Aktifkan **Terbitkan E-Tiket & Kode QR**, pilih mode penukaran (**Fleksibel Bertahap**
+     atau **Semua Sekaligus / Otomatis**), serta daftar kupon/fasilitas.
+   - (Opsional, bisa **ON/OFF** per kegiatan) Aktifkan **Mode Pendaftaran Perwakilan / Kolektif**
+     bila 1 perwakilan pendaftar (PJ) bertugas mendaftarkan teman-temannya dalam satu
+     kiriman. Pilih mode tiket **1 Tiket Rombongan Terpadu** (mencantumkan nama/WA perwakilan,
+     daftar seluruh peserta bernomor, dan kupon `Nx`) atau **Tiket Terpisah per Peserta**.
+     Penyimpanan pengaturan juga otomatis menyinkronkan data pendaftaran lama bila dipetakan.
+3. Saat peserta / perwakilan mendaftar:
+   - Layar selesai langsung menampilkan kartu **E-Tiket Digital**, tautan permanen
+     `/tiket/[code]?sig=...`, serta tombol **Download Tiket (PNG)** dan **Cetak / Simpan PDF**.
+   - Bila email konfirmasi aktif, E-Tiket dengan tata letak *tear-off stub* seragam
+     (lengkap dengan QR CID, Barcode 1D CID, strip ilustrasi, daftar peserta, dan tombol
+     **Buka & Unduh E-Tiket PNG Resolusi Penuh**) otomatis dikirimkan ke surel pendaftar.
+4. **Tab Tiket** (`/admin/kegiatan/[id]/tiket`): memantau daftar tiket & metrik per kepala
+   peserta, klik langsung **Hubungi WA Perwakilan**, ceklis hadir per anggota rombongan,
+   kirim ulang surel tiket, serta membuka modal **Tiket Cadangan Server**.
+5. **Tab Pindai QR** (`/admin/kegiatan/[id]/scan`): pemindai universal lintas perangkat
+   (Laptop Windows/Mac, Android, iPhone iOS Safari) yang membaca **QR Code** maupun
+   **Barcode 1D Code-128B** via kamera langsung, unggah gambar/screenshot tiket, maupun
+   *USB Barcode Scanner Gun* dengan proteksi *anti-double-claim* dan isolasi lintas kegiatan.
 
 ---
 

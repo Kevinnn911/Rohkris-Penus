@@ -259,3 +259,170 @@
   3. Menambahkan fungsi `fitText` pada kanvas `AksiUnduhTiket.tsx`, aturan `@media print` khusus `#e-tiket-card` di `app/globals.css`, serta dukungan tombol `Escape` dan penggantian simbol `✕` dengan `<IconClose />` pada modal admin.
 * **Target Deadline:** Selesai (3 November 2026)
 
+
+
+## [HIGH] Pengiriman Email E-Tiket Terlewati Akibat Saklar send_confirmation Nonaktif & Domain Fallback Lama
+
+* **Priority:** HIGH
+* **Location:** `lib/actions/formulir-publik.ts`, `lib/forms/definition-schema.ts`, `lib/email/mailer.ts`, `lib/env.ts`, `proxy.ts`, `app/admin/gate/[key]/route.ts`
+* **Severity:** High (Email Delivery & Production Domain Routing)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Pengiriman email otomatis di `kirimFormulir` dan `ubahJawaban` hanya memeriksa `form.send_confirmation`, sementara bawaan `DEFAULT_FORM_SETTINGS.sendConfirmation` bernilai `false` dan saklar terkunci saat SMTP belum diisi. Akibatnya, meskipun `ticket_enabled` aktif dan SMTP kemudian diisi, formulir lama tetap memiliki `send_confirmation = 0` sehingga E-Tiket tidak dikirim ke email.
+  2. Pada beberapa shared hosting Linux cPanel, koneksi keluar ke port SMTP (`465`) dapat diblokir oleh firewall lokal meskipun `/usr/sbin/sendmail` tersedia.
+  3. Fallback domain produksi pada kode dan bundel `rohkris-build.zip` masih merujuk ke domain lama `https://rohkrissmkpenus.web.id` setelah migrasi ke `https://rohkrissmkpluspnb.biz.id`.
+* **Solution:**
+  1. Memperbarui syarat pengiriman email di `formulir-publik.ts` menjadi `(form.send_confirmation || isTicketEnabled) && email && isEmailConfigured()` dan menyetel `DEFAULT_FORM_SETTINGS.sendConfirmation = true`.
+  2. Menambahkan fallback otomatis ke `/usr/sbin/sendmail` di `lib/email/mailer.ts` saat pengiriman SMTP gagal pada server Linux cPanel.
+  3. Memperbarui seluruh fallback domain produksi ke `https://rohkrissmkpluspnb.biz.id` serta mengemas ulang `rohkris-build.zip`.
+* **Target Deadline:** Selesai (3 November 2026)
+
+
+## [HIGH] Kolom Input Nama Kupon Menyempit Ekstrem (w-full vs flex-1) & Ketidaksesuaian Label Kupon Tiket Terbit
+
+* **Priority:** HIGH
+* **Location:** `components/admin/formulir/PembangunFormulir.tsx`, `lib/tickets/ticket-code.ts`, `lib/tickets/sync.ts`, `lib/actions/formulir-admin.ts`
+* **Severity:** High (UI Layout Defect & Data Synchronization Mismatch)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Pada pengelola daftar kupon di `PembangunFormulir.tsx`, dua elemen `<input>` ditempatkan berdampingan dalam baris `flex` menggunakan konstanta kelas `kelasInputBuilder` yang diawali `"block w-full ..."`. Pada Tailwind CSS v4, kelas `w-full` pada kedua input mengalahkan proporsi `w-36` pada input kedua (`benefit.key`) dan menekan input pertama (`benefit.name`) yang tidak memiliki `min-w-0` menjadi kotak sempit (~32px). Akibatnya, admin mengetik nama kupon di kotak kedua (`key`, yang otomatis memfilter huruf kecil tanpa spasi seperti `konsumsi` / `photobooth`), sementara kotak pertama (`name`) masih menyimpan teks tersembunyi seperti `"1Kupon Konsumsi"` atau `"Kupon 2"`.
+  2. Fungsi `parseBenefitsConfig` sebelumnya mengembalikan `DEFAULT_TICKET_BENEFITS` apabila array kupon bernilai kosong (`parsed.length === 0`), sehingga kegiatan murni ibadah/kehadiran tanpa kupon tetap dipaksa menerbitkan kupon Konsumsi & Souvenir.
+  3. Penyimpanan ulang pengaturan formulir (`simpanFormulir`) hanya memperbarui JSON `event_forms.ticket_benefits_config`, tanpa menyinkronkan baris `ticket_benefits` pada tiket yang telah terbit sebelumnya.
+* **Solution:**
+  1. Menyederhanakan baris input kupon pada `PembangunFormulir.tsx` menjadi satu input **Nama Kupon** yang dibungkus `<div className="min-w-0 flex-1">`, mempertahankan `key` lama yang sudah tersimpan (`persistedBenefitKeys`) saat admin mengedit label, serta menghasilkan `key` bersih otomatis (`slugifyBenefitKey`) untuk kupon baru.
+  2. Mengizinkan daftar 0 kupon (`[]`) secara eksplisit pada `parseBenefitsConfig` dan tombol hapus kupon di Form Builder.
+  3. Menambahkan fungsi sinkronisasi transaksional `syncEventTicketBenefitsInTx` di dalam `simpanFormulir` untuk memperbarui nama kupon, menambahkan kupon baru (`unclaimed`), dan menghapus kupon yang dicabut (hanya yang berstatus `unclaimed`) pada seluruh tiket yang sudah terbit.
+* **Target Deadline:** Selesai (3 November 2026)
+
+
+## [HIGH] Pemindai Kamera Gagal Membaca Barcode 1D & Tidak Berfungsi pada Browser Non-Chromium / iOS
+
+* **Priority:** HIGH
+* **Location:** `components/admin/tiket/PindaiTiket.tsx`, `lib/tickets/visual.ts`, `lib/tickets/code128.ts`, `lib/tickets/scanner-client.ts`
+* **Severity:** High (Critical Field Operations Blocker on Laptop & Mobile)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Komponen `PindaiTiket.tsx` sebelumnya hanya mengandalkan `window.BarcodeDetector` bawaan peramban yang dipanggil dengan `new BarcodeDetector({ formats: ["qr_code", "code_128"] })`. Pada Firefox, Safari macOS/iOS, serta banyak instalasi Chrome/Edge di Windows Laptop, API `BarcodeDetector` tidak tersedia atau melempar `TypeError` jika salah satu format tidak didukung OS, sehingga kamera menyala tetapi tidak pernah mendeteksi kode apa pun.
+  2. Fungsi `generateBarcodeBars` sebelumnya menghasilkan pola garis dekoratif berbasis hash karakter, bukan simbol standar industri **ISO/IEC 15417 Code-128B** (tanpa Start Code B, tanpa Checksum Modulo-103, tanpa Stop pattern 13-modul, dan tanpa Quiet Zone 10-modul), sehingga pemindai barcode 1D standar tidak mungkin mendekodekannya menjadi kode tiket `ROH-...`.
+  3. Kamera laptop memiliki fokus tetap jarak pendek dan kontras layar HP yang silau tanpa opsi memilih perangkat kamera atau mengunggah tangkapan layar tiket.
+* **Solution:**
+  1. Mengimplementasikan encoder & decoder standar **ISO/IEC 15417 Code-128B** murni di `lib/tickets/code128.ts` lengkap dengan Start B, Checksum Mod-103, Stop 13-modul, Quiet Zone 10-modul, serta decoder scanline adaptif blok lokal 4-orientasi (`0/90/180/270` derajat).
+  2. Membangun mesin pemindai universal `lib/tickets/scanner-client.ts` yang menggabungkan `createSafeBarcodeDetector()`, `jsQR` murni JavaScript (`attemptBoth`), dan `decodeCode128FromRgba` (termasuk *crop* otomatis area stub kanan tiket lebar).
+  3. Memperbarui `PindaiTiket.tsx` dengan pemilih kamera (`<select>`), fallback resolusi HD `getUserMedia`, fokus kontinu otomatis, serta fitur **"Pindai dari Gambar / Screenshot Tiket"**.
+* **Target Deadline:** Selesai (3 November 2026)
+
+## [HIGH] Perbedaan Jauh Tampilan E-Tiket di Email Dibandingkan Kartu E-Tiket Web / PNG
+
+* **Priority:** HIGH
+* **Location:** `lib/forms/email-template.ts`, `lib/tickets/png.ts`, `lib/tickets/email-assets.ts`, `app/(public)/tiket/[code]/page.tsx`, `lib/actions/formulir-publik.ts`, `lib/actions/scan-admin.ts`
+* **Severity:** High (Visual Consistency & User Experience Defect)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Klien surel (Gmail, Outlook, Yahoo, Apple Mail) memblokir `<canvas>`, SVG kompleks, dan CSS Grid modern, sehingga template surel sebelumnya memakai tabel vertikal sederhana yang hanya menampilkan QR Code tanpa strip ilustrasi pop-editorial, tanpa garis sobekan tiket fisik, tanpa angka tanggal besar `DD.MM`, tanpa Barcode 1D, dan tanpa tombol unduh berkas PNG.
+* **Solution:**
+  1. Membangun generator PNG server murni berbasis `node:zlib` (`lib/tickets/png.ts` & `lib/tickets/email-assets.ts`) untuk menyematkan gambar inline CID **QR Code** (`cid:ticket-qr-code`), **Barcode 1D Code-128B** (`cid:ticket-barcode-1d`), dan **Strip Pop-Editorial Bertepi Awan** (`cid:ticket-art-strip`).
+  2. Merombak `buildConfirmationEmail` menjadi tata letak tabel HTML 3-kolom bergaya **Tear-Off Stub** yang seragam dengan kartu Web/PNG (dengan adaptasi tumpuk responsif otomatis pada layar ponsel <= 620px).
+  3. Membuat halaman publik bertanda tangan HMAC `/tiket/[code]?sig=...` dan menyematkan tombol **"Buka & Unduh E-Tiket PNG Resolusi Penuh"** di dalam email konfirmasi maupun email kirim ulang admin.
+* **Target Deadline:** Selesai (3 November 2026)
+
+## [HIGH] Nama Anggota Rombongan Tidak Tercetak di Tiket & Belum Tersedianya Mode Pendaftaran Perwakilan Fleksibel
+
+* **Priority:** HIGH
+* **Location:** `database/migrations/2026-11-kolektif-perwakilan.sql`, `lib/forms/collective.ts`, `lib/tickets/data.ts`, `lib/tickets/sync.ts`, `components/formulir/FormulirPublik.tsx`, `components/tiket/KartuETiket.tsx`, `components/tiket/AksiUnduhTiket.tsx`, `components/admin/formulir/PembangunFormulir.tsx`
+* **Severity:** High (Business Logic, Quota Accuracy, & Ticket Completeness Defect)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Skema `event_tickets` sebelumnya mengunci constraint `UNIQUE KEY (response_id)` dengan satu kolom `attendee_name` dan kupon berstatus biner tunggal (`unclaimed`/`claimed`), serta `resolveAttendeeName` hanya mengambil satu jawaban teks pendek pertama. Akibatnya, saat 1 perwakilan mendaftarkan beberapa teman dalam satu formulir, hanya nama perwakilan yang muncul di tiket, kuota hanya terhitung 1 orang, dan kupon konsumsi hanya berlaku untuk 1 orang.
+  2. Selain itu, pola pencocokan nomor telepon lama (`/(wa|...)/i` tanpa batas kata `\b`) berisiko mencocokkan kata bahasa Indonesia yang memuat suku kata `"wa"` seperti `"Nama Perwakilan"` atau `"Siswa"`.
+* **Solution:**
+  1. Membangun **Mode Pendaftaran Perwakilan / Kolektif** yang dapat diaktifkan/dinonaktifkan (`ON/OFF`) per kegiatan di Pembangun Formulir, lengkap dengan blok input **Data Perwakilan Pendaftar (PJ)** (Nama + No. WhatsApp yang dapat diklik panitia via `wa.me`) dan repeater dinamis **Daftar Peserta**, serta opsi penerbitan `group_single` (1 tiket rombongan memuat seluruh daftar peserta & kupon `Nx`) maupun `per_participant` (tiket terpisah per anggota).
+  2. Memperbarui kanvas ekspor PNG (`AksiUnduhTiket.tsx`) dengan kalkulasi tinggi dinamis pra-render agar daftar peserta rombongan berapa pun jumlahnya tidak pernah menabrak tanggal besar atau terpotong.
+  3. Menambahkan tabel `ticket_participants`, kolom kuantitas `total_qty`/`claimed_qty` pada `ticket_benefits`, auto-migrasi skema `ensureExtendedFormTicketSchema()`, sinkronisasi mundur `syncCollectiveTicketsForEventInTx` untuk memperbarui respons lama secara otomatis, serta batas kata `\b` pada deteksi kolom nomor WhatsApp.
+* **Target Deadline:** Selesai (3 November 2026)
+
+
+## [HIGH] Galat "Akun database tidak memiliki izin untuk tindakan ini" (`ER_TABLEACCESS_DENIED_ERROR`) Saat Menyimpan Pengaturan Formulir
+
+* **Priority:** HIGH
+* **Location:** `lib/db/ensure-collective-schema.ts`, Hak Akses User MySQL cPanel (`MySQL Databases -> Manage User Privileges`)
+* **Severity:** High (Database DDL Permission Blocker)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Akun user MySQL aplikasi di cPanel dikonfigurasi sesuai panduan hak minimum (`SELECT, INSERT, UPDATE, DELETE` tanpa hak DDL `ALTER, CREATE, INDEX, REFERENCES`).
+  2. Ketika admin menekan **Simpan** pada Pembangun Formulir, `ensureExtendedFormTicketSchema()` menjalankan pernyataan `ALTER TABLE` dan `CREATE TABLE IF NOT EXISTS` untuk membuat kolom/tabel Mode Perwakilan. MySQL menolak perintah DDL tersebut dengan `ER_TABLEACCESS_DENIED_ERROR` (`ALTER command denied`), bahkan apabila skema diimpor lewat phpMyAdmin karena MySQL memeriksa hak `ALTER` sebelum memeriksa `ER_DUP_FIELDNAME`.
+* **Solution:**
+  1. Pada cPanel **MySQL Databases -> Current Databases**, menambahkan izin `ALTER`, `CREATE`, `INDEX`, dan `REFERENCES` (atau `ALL PRIVILEGES`) pada user database aplikasi agar auto-migrasi skema berjalan otomatis tanpa hambatan.
+  2. Menambahkan pemeriksaan pra-kondisi berbasis `SELECT` ke `INFORMATION_SCHEMA` (`isSchemaAlreadyComplete()`) di `lib/db/ensure-collective-schema.ts` sehingga apabila seluruh kolom dan tabel sudah tersedia, aplikasi langsung melewati eksekusi DDL `ALTER`/`CREATE` sama sekali.
+* **Target Deadline:** Selesai (3 November 2026)
+
+
+## [HIGH] Email E-Tiket Tidak Masuk Otomatis Saat Pendaftaran (Hanya Masuk Saat Klik Manual di Panel Admin)
+
+* **Priority:** HIGH
+* **Location:** `lib/actions/formulir-publik.ts`, `lib/forms/rate-limit.ts`, `lib/tickets/ticket-code.ts`
+* **Severity:** High (Critical Registration Notification Failure)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Pada aksi publik `kirimFormulir` dan `ubahJawaban`, pengiriman email sebelumnya dibungkus di dalam callback latar belakang `after(async () => { ... })` (`jadwalkanEmail`), sedangkan tombol "Kirim Ulang Email" di panel Admin (`kirimUlangEmailTiket`) menjalankan `await sendEmail(...)` secara sinkron. Pada lingkungan produksi Linux cPanel (LiteSpeed / Phusion Passenger), eksekusi asinkron pasca-respons HTTP berisiko dihentikan atau ditangguhkan oleh worker proses sebelum koneksi SMTP selesai.
+  2. Fungsi `jadwalkanEmail` menerapkan pembatas kuota ketat `countEmailsTo(emailNorm) < EMAIL_PER_ADDRESS_PER_DAY` (maksimal `3` email per alamat dalam 24 jam). Ketika alamat email yang sama digunakan lebih dari 3 kali untuk pendaftaran atau pengujian, pengiriman dilewati secara diam-diam dan status dicatat sebagai `'failed'`, sedangkan tombol kirim manual Admin tidak memiliki batasan tersebut.
+  3. Pemeriksaan `form.ticket_enabled !== false` pada kolom MySQL `TINYINT(1)` (`0` atau `1`) tidak mengevaluasi angka `0` sebagai `false`.
+* **Solution:**
+  1. Mengganti `jadwalkanEmail` berbasis `after()` dengan fungsi sinkron `await kirimEmailKonfirmasiLangsung(...)` yang dilengkapi batas waktu aman `18.000ms` (`sendEmailWithTimeout`) serta pencatatan langsung `email_status` (`'sent'` / `'failed'`) dan `email_sent_at`.
+  2. Menghapus pembatas harian per alamat email (`EMAIL_PER_ADDRESS_PER_DAY`) di `lib/forms/rate-limit.ts` dan mengandalkan pembatas anti-spam berbasis IP jaringan (`submit` & `edit`).
+  3. Memperbaiki evaluasi boolean `form.ticket_enabled` serta menambahkan fallback `resolveAttendeeEmail(answers, definition)`.
+* **Target Deadline:** Selesai (4 November 2026)
+
+## [HIGH] Tautan "Ubah Jawaban" Muncul Secara Bawaan Setelah Pendaftaran Selesai
+
+* **Priority:** HIGH
+* **Location:** `lib/forms/definition-schema.ts`, `database/schema.sql`, `lib/db/ensure-collective-schema.ts`, `lib/data/forms.ts`, `components/admin/formulir/PembangunFormulir.tsx`
+* **Severity:** High (Business Rule & Data Integrity Defect)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Nilai bawaan `DEFAULT_FORM_SETTINGS.allowEdit` bernilai `true` dan skema tabel `event_forms.allow_edit` memiliki `DEFAULT 1`, sehingga setiap formulir kegiatan otomatis menerbitkan `editToken` dan menampilkan kartu **"Tautan untuk mengubah jawaban"** di bagian bawah layar selesai pendaftaran maupun di dalam email.
+* **Solution:**
+  1. Mengubah bawaan `DEFAULT_FORM_SETTINGS.allowEdit` menjadi `false` dan `allow_edit TINYINT(1) NOT NULL DEFAULT 0` pada `database/schema.sql`.
+  2. Menambahkan migrasi otomatis satu kali `ensureAllowEditDefaultOffOnce()` (dengan penanda `site_settings.key = 'migration_allow_edit_default_off_v1'`) untuk menonaktifkan `allow_edit = 0` pada seluruh kegiatan eksisting tanpa menimpa pengaturan apabila Admin mengaktifkannya kembali di kemudian hari.
+  3. Memperjelas label dan keterangan saklar fleksibel ON/OFF **"Izinkan peserta mengubah respons setelah dikirim (Opsional)"** pada tab Pengaturan Pembangun Formulir.
+* **Target Deadline:** Selesai (4 November 2026)
+
+## [HIGH] Perbedaan Tampilan Email antara Desktop & Handphone serta Visual Tiket Email Tidak 100% Sama dengan Tiket Asli
+
+* **Priority:** HIGH
+* **Location:** `lib/tickets/canvas2d.ts`, `lib/tickets/render-ticket-png.ts`, `lib/tickets/email-assets.ts`, `lib/forms/email-template.ts`, `app/(public)/tiket/[code]/png/route.ts`, `components/tiket/KartuETiket.tsx`, `components/tiket/AksiUnduhTiket.tsx`
+* **Severity:** High (Cross-Device Email Rendering & Brand Visual Fidelity Defect)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Template email sebelumnya merekonstruksi tiket menggunakan tabel HTML 3-kolom dengan aturan `@media only screen and (max-width: 620px)` yang menyembunyikan strip tengah (`.ticket-strip-col { display: none }`) dan menumpuk kolom secara vertikal di layar HP, serta terinversi menjadi hitam-hijau oleh fitur auto *Dark Mode* aplikasi email ponsel.
+  2. Karena keterbatasan CSS email client, tabel HTML tidak mampu menampilkan lekukan awan organik 5 gelombang (*scalloped wave*), *punch notch* setengah lingkaran di garis sobekan, foto poster terpotong kurva, maupun tipografi `Poppins` yang sama persis dengan tiket asli, serta masih menyertakan tabel rincian jawaban formulir di bawah tiket.
+* **Solution:**
+  1. Membangun mesin perender tunggal `renderTicketPng` berbasis rasterizer vektor 2D murni TypeScript (`SoftwareCanvas2D` + `opentype.js` + font `Poppins` & `JetBrains Mono` `.ttf` + decoder JPEG/PNG/WebP murni JS + `node:zlib`) yang menghasilkan gambar kartu E-Tiket `1800 x H` piksel 100% identik dengan bingkai luar gading `#f3f3f1` anti-Dark-Mode.
+  2. Menyematkan gambar PNG kartu E-Tiket asli langsung di badan email (`cid:e-tiket-card-1..N`) tanpa `@media` pemecah kolom dan tanpa tabel rincian jawaban pada email bertiket, sehingga tampilan di Desktop dan Handphone 100% seragam.
+  3. Menghubungkan komponen web `KartuETiket` dan `AksiUnduhTiket` ke endpoint bertanda tangan HMAC `/tiket/[code]/png?sig=...` agar tiket di web, file unduhan PNG, dan email benar-benar berasal dari satu sumber gambar yang 100% kembar identik.
+* **Target Deadline:** Selesai (4 November 2026)
+
+
+## [HIGH] Halaman Pendaftaran Menampilkan "Tanpa Pendaftaran" Saat Formulir Hanya Berisi Mode Perwakilan (PJ)
+
+* **Priority:** HIGH
+* **Location:** `lib/events/status.ts`, `lib/data/forms.ts`, `lib/db/types.ts`, `lib/tickets/ticket-code.ts`, `components/admin/formulir/PembangunFormulir.tsx`
+* **Severity:** High (Registration Flow Blocker)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:** `hitungStatus()` menganggap formulir internal dengan `question_count = 0` sebagai formulir kosong dan mengembalikan `tanpa_pendaftaran`. Ringkasan formulir (`summaryFromRow` / `lampirkanFormulir`) tidak membawa informasi `collective_enabled`, sehingga blok Data Perwakilan (PJ) & Daftar Peserta yang sebenarnya bisa diisi diabaikan. Akibatnya halaman `/kegiatan/[slug]/daftar` menampilkan "Tanpa Pendaftaran", tombol Daftar Sekarang hilang, dan Server Action ikut menolak kiriman.
+* **Solution:** Menambahkan `collectiveEnabled` ke `InternalFormSummary`, membaca kolom `collective_enabled` di lapisan data (dengan query cadangan), dan memakai aturan `questionCount > 0 || collectiveEnabled` lewat `hasFillableInternalForm()`. Formulir dengan 0 pertanyaan DAN Mode Kolektif mati tetap `tanpa_pendaftaran`. Ditambah fallback keterangan kelas peserta untuk tiket dan petunjuk yang jelas di builder admin.
+* **Target Deadline:** Selesai (4 November 2026)
+
+
+## [HIGH] Pengulangan Karakter Acak pada Generator Kode Tiket (`randomBytes(4)` untuk 6 Karakter)
+
+* **Priority:** HIGH
+* **Location:** `lib/tickets/ticket-code.ts`, `tests/unit/ticket-designs.test.ts`
+* **Severity:** High (Cryptographic Entropy & Ticket Uniqueness Weakness)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Fungsi `generateTicketCode()` sebelumnya memanggil `randomBytes(4)` tetapi melakukan iterasi `for (let i = 0; i < 6; i += 1)` dengan indeks melingkar `bytes[i % bytes.length]`.
+  2. Akibatnya, karakter ke-5 (`i = 4`) selalu identik dengan karakter ke-1 (`i = 0`), dan karakter ke-6 (`i = 5`) selalu identik dengan karakter ke-2 (`i = 1`), sehingga akhiran 6 karakter selalu berpola `ABCDAB` dan ruang kombinasi menyusut dari $32^6 = 1.073.741.824$ menjadi hanya $32^4 = 1.048.576$ kombinasi.
+* **Solution:**
+  1. Mengganti sumber byte acak menjadi `randomBytes(6)` dengan pengindeksan langsung `bytes[i]! % chars.length` terhadap alfabet 32 simbol non-ambigu (`23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, bebas bias modulo karena $256 \bmod 32 = 0$).
+  2. Menambahkan pengujian otomatis 200 kode tiket berturut-turut di `tests/unit/ticket-designs.test.ts` untuk memverifikasi ketiadaan kolisi serta memastikan akhiran 2 karakter terakhir tidak lagi menduplikasi 2 karakter pertama.
+* **Target Deadline:** Selesai (29 November 2026)

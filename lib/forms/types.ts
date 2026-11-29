@@ -11,14 +11,14 @@
  * jawaban tetap terhubung walau judul pertanyaan/opsi diubah.
  */
 
-/** Versi format dokumen definisi — naikkan bila bentuknya berubah tidak kompatibel. */
+/** Versi format dokumen definisi - naikkan bila bentuknya berubah tidak kompatibel. */
 export const FORM_SCHEMA_VERSION = 1 as const;
 
 /**
  * Tujuan setelah sebuah bagian selesai:
- *  - "next"   → bagian berikutnya sesuai urutan
- *  - "submit" → langsung ke halaman kirim
- *  - id bagian → lompat ke bagian itu (HANYA ke bagian sesudahnya; lompat
+ *  - "next"   -> bagian berikutnya sesuai urutan
+ *  - "submit" -> langsung ke halaman kirim
+ *  - id bagian -> lompat ke bagian itu (HANYA ke bagian sesudahnya; lompat
  *    mundur ditolak validasi agar tidak pernah terjadi siklus)
  */
 export type FormTarget = "next" | "submit" | (string & {});
@@ -91,14 +91,14 @@ export type LinearScaleQuestion = QuestionBase & {
   maxLabel?: string;
 };
 
-/** Kisi pilihan ganda: tiap baris satu kolom. Wajib ⇒ semua baris dijawab. */
+/** Kisi pilihan ganda: tiap baris satu kolom. Wajib -> semua baris dijawab. */
 export type McGridQuestion = QuestionBase & {
   kind: "mc_grid";
   rows: GridLine[];
   columns: GridLine[];
 };
 
-/** Kisi kotak centang: tiap baris boleh banyak kolom. Wajib ⇒ tiap baris ≥ 1. */
+/** Kisi kotak centang: tiap baris boleh banyak kolom. Wajib -> tiap baris >= 1. */
 export type CheckboxGridQuestion = QuestionBase & {
   kind: "checkbox_grid";
   rows: GridLine[];
@@ -172,6 +172,21 @@ export type TicketBenefitSetting = {
   name: string;
 };
 
+export type CollectiveTicketMode = "group_single" | "per_participant";
+
+export type CollectiveParticipantInput = {
+  name: string;
+  note?: string;
+};
+
+export type CollectiveSubmissionData = {
+  repName: string;
+  repPhone: string;
+  repOrg?: string;
+  repIncluded: boolean;
+  participants: CollectiveParticipantInput[];
+};
+
 /** Pengaturan formulir (kolom event_forms, bukan bagian dari definisi). */
 export type FormSettings = {
   quota: number | null;
@@ -182,9 +197,18 @@ export type FormSettings = {
   confirmationMessage: string | null;
   consentText: string | null;
   ticketEnabled: boolean;
+  ticketDesign?: "classic" | "natal";
   ticketNameQuestionId: string | null;
   ticketRedemptionMode: "flexible" | "all_in_one";
   ticketBenefitsConfig: TicketBenefitSetting[];
+  whatsappEnabled: boolean;
+  whatsappUrl: string | null;
+  whatsappMessage: string | null;
+  collectiveEnabled: boolean;
+  collectiveTicketMode: CollectiveTicketMode;
+  collectiveMaxParticipants: number;
+  collectiveRepPhoneQuestionId: string | null;
+  collectiveParticipantsQuestionId: string | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -194,19 +218,19 @@ export type FormSettings = {
 /** Pilihan tunggal: id opsi, atau isian "Lainnya". */
 export type ChoiceAnswer = { c: string } | { other: string };
 export type CheckboxesAnswer = { c: string[]; other?: string };
-/** Kisi pilihan ganda: id baris → id kolom. */
+/** Kisi pilihan ganda: id baris -> id kolom. */
 export type McGridAnswer = Record<string, string>;
-/** Kisi kotak centang: id baris → id kolom[]. */
+/** Kisi kotak centang: id baris -> id kolom[]. */
 export type CheckboxGridAnswer = Record<string, string[]>;
 
 /**
  * Nilai jawaban per tipe:
- *  short_text, paragraph, date ("YYYY-MM-DD"), time ("HH:MM") → string
- *  multiple_choice, dropdown → ChoiceAnswer (dropdown tanpa "Lainnya")
- *  checkboxes → CheckboxesAnswer
- *  linear_scale → number
- *  mc_grid → McGridAnswer; checkbox_grid → CheckboxGridAnswer
- *  file_upload → string[] (id berkas yang ditetapkan server)
+ *  short_text, paragraph, date ("YYYY-MM-DD"), time ("HH:MM") -> string
+ *  multiple_choice, dropdown -> ChoiceAnswer (dropdown tanpa "Lainnya")
+ *  checkboxes -> CheckboxesAnswer
+ *  linear_scale -> number
+ *  mc_grid -> McGridAnswer; checkbox_grid -> CheckboxGridAnswer
+ *  file_upload -> string[] (id berkas yang ditetapkan server)
  */
 export type AnswerValue =
   | string
@@ -215,13 +239,17 @@ export type AnswerValue =
   | ChoiceAnswer
   | CheckboxesAnswer
   | McGridAnswer
-  | CheckboxGridAnswer;
+  | CheckboxGridAnswer
+  | CollectiveSubmissionData;
 
 /** Jawaban berkunci id pertanyaan. */
 export type Answers = Record<string, AnswerValue>;
 
-/** Jawaban yang disimpan: hanya pertanyaan di jalur + urutan bagian yang dilalui. */
-export type StoredAnswers = Answers & { _path?: string[] };
+/** Jawaban yang disimpan: hanya pertanyaan di jalur + urutan bagian yang dilalui + data kolektif opsional. */
+export type StoredAnswers = Answers & {
+  _path?: string[];
+  _collective?: CollectiveSubmissionData;
+};
 
 // ---------------------------------------------------------------------------
 // Batas global

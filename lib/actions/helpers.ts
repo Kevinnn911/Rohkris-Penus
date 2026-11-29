@@ -31,6 +31,7 @@ export function revalidateKonten(jenis: "event" | "berita" | "galeri" | "pengumu
       revalidatePath("/kegiatan");
       revalidatePath("/kegiatan/[slug]", "page");
       revalidatePath("/jadwal");
+      revalidatePath("/tiket/[code]", "page");
       break;
     case "berita":
       revalidatePath("/berita");
