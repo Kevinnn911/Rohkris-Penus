@@ -15,6 +15,8 @@ const eslintConfig = [
       ".next/**",
       "node_modules/**",
       "Rohkris_Pelita_Nusantara_Docs/**",
+      ".worktrees/**",
+      ".superpowers/**",
       "next-env.d.ts",
     ],
   },

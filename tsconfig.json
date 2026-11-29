@@ -38,6 +38,8 @@
   ],
   "exclude": [
     "node_modules",
-    "Rohkris_Pelita_Nusantara_Docs"
+    "Rohkris_Pelita_Nusantara_Docs",
+    ".worktrees",
+    ".superpowers"
   ]
 }

@@ -30,3 +30,7 @@ npm-debug.log*
 
 # Berkas unggahan admin (disimpan di hosting, bukan di repository)
 /storage/
+
+# Isolated git worktrees & local workflow scratch
+/.worktrees/
+/.superpowers/
