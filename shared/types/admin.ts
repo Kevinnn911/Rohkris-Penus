@@ -5,16 +5,87 @@ import type {
   AnnouncementRow,
   EventRow,
   EventWithForm,
+  FormEmailStatus,
   MediaItemRow,
   NewsPostRow,
   SiteSettings,
+  TicketWithBenefits,
 } from "#shared/types/db";
+import type { FormDefinition, FormSettings, StoredAnswers } from "#shared/types/forms";
+import type { QuestionSummary } from "#shared/utils/forms/summary";
 import type { InternalFormSummary } from "#shared/utils/status";
 
 /** Bentuk hasil seragam dari endpoint mutasi admin dan formulir. */
 export type AdminActionResult =
   | { ok: true; message: string; id?: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string[]> };
+
+export type AdminEventFormResponse = {
+  event: EventRow;
+  definition: FormDefinition | null;
+  settings: FormSettings;
+  revision: number;
+  version: number;
+  responseCount: number;
+  lockedIds: string[];
+  emailConfigured: boolean;
+  modeInternal: boolean;
+};
+
+export type AdminFormSaveResult =
+  | { ok: true; message: string; revision: number; version: number }
+  | {
+      ok: false;
+      message: string;
+      issues?: Array<{ message: string; path: Array<string | number> }>;
+      conflict?: boolean;
+    };
+
+export type AdminEventResponseFile = {
+  id: string;
+  questionId: string;
+  name: string;
+  size: number;
+  mime: string;
+};
+
+export type AdminEventResponseItem = {
+  id: string;
+  formVersion: number;
+  participantCount: number;
+  email: string | null;
+  submittedAt: string;
+  editedAt: string | null;
+  editCount: number;
+  emailStatus: FormEmailStatus;
+  answers: StoredAnswers;
+  files: AdminEventResponseFile[];
+};
+
+export type AdminEventResponsesResponse = {
+  event: EventRow;
+  hasForm: boolean;
+  form: {
+    id: string;
+    quota: number | null;
+    responseCount: number;
+    collectiveEnabled: boolean;
+  } | null;
+  definition: FormDefinition | null;
+  responses: AdminEventResponseItem[];
+  versions: Record<string, FormDefinition>;
+  summaries: QuestionSummary[];
+  total: number;
+  totalPeserta: number;
+};
+
+export type AdminEventTicketsResponse = {
+  event: EventRow;
+  eventDate: string | null;
+  hasForm: boolean;
+  redemptionMode: "flexible" | "all_in_one";
+  tickets: TicketWithBenefits[];
+};
 
 export type AdminDashboardSummary = {
   totalEvent: number;

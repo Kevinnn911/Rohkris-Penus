@@ -110,3 +110,52 @@ export type PublicTicketResponse = {
   };
   tickets: PublicTicketPayload[];
 };
+
+export type TicketScanParticipant = {
+  id: string;
+  sortOrder: number;
+  name: string;
+  note: string | null;
+  checkinStatus: "unattended" | "attended";
+  checkinAt: string | null;
+};
+
+export type TicketScanBenefit = {
+  id: string;
+  key: string;
+  name: string;
+  totalQty: number;
+  claimedQty: number;
+  status: "unclaimed" | "claimed";
+  claimedAt: string | null;
+};
+
+export type TicketScanResult =
+  | {
+      ok: true;
+      status: "valid" | "already_checked_in";
+      redemptionMode: "flexible" | "all_in_one";
+      autoConfirmed?: boolean;
+      ticket: {
+        id: string;
+        ticketCode: string;
+        attendeeName: string;
+        attendeeEmail: string | null;
+        representativeName: string | null;
+        representativePhone: string | null;
+        participantCount: number;
+        participants: TicketScanParticipant[];
+        checkinStatus: "unattended" | "attended";
+        checkinAt: string | null;
+        checkedInByName: string | null;
+        eventId: string;
+        eventTitle: string;
+        eventDate: string | null;
+        eventLocation: string | null;
+        benefits: TicketScanBenefit[];
+      };
+    }
+  | {
+      ok: false;
+      message: string;
+    };
