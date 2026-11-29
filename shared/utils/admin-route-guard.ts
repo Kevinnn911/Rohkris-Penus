@@ -12,6 +12,7 @@ export type AdminRouteDecision =
 export type AdminAuthState = {
   configured: boolean;
   hasGate: boolean;
+  hasValidKeyParam?: boolean;
   admin: AdminUser | null;
   email: string | null;
 };

@@ -22,6 +22,7 @@ import {
 import { GATE_COOKIE_NAME, hashGateKey } from "~~/server/utils/auth/gate-crypto";
 import { getSiteUrl } from "~~/server/utils/env";
 import { resolveSafeUploadTarget } from "~~/server/utils/uploads";
+import meHandler from "~~/server/api/auth/me.get";
 
 function createTestEvent(
   urlOrPath: string,
@@ -371,6 +372,27 @@ describe("getSiteUrl fallback chain", () => {
       process.env.NUXT_PUBLIC_SITE_URL = prevNuxt;
       process.env.NEXT_PUBLIC_SITE_URL = prevNext;
       process.env.SITE_URL = prevSite;
+    }
+  });
+});
+
+describe("GET /api/auth/me ?key= verification", () => {
+  it("returns hasValidKeyParam=false when ?key= is missing or invalid and true when valid", async () => {
+    const prevKey = process.env.ADMIN_SECRET_KEY;
+    try {
+      const secret = "db20a436-c20d-4b5e-8543-57f8dd50277c";
+      process.env.ADMIN_SECRET_KEY = secret;
+
+      const noKeyRes = await meHandler(createTestEvent("/api/auth/me"));
+      expect(noKeyRes.hasValidKeyParam).toBe(false);
+
+      const invalidKeyRes = await meHandler(createTestEvent("/api/auth/me?key=wrong-secret-key"));
+      expect(invalidKeyRes.hasValidKeyParam).toBe(false);
+
+      const validKeyRes = await meHandler(createTestEvent(`/api/auth/me?key=${encodeURIComponent(secret)}`));
+      expect(validKeyRes.hasValidKeyParam).toBe(true);
+    } finally {
+      process.env.ADMIN_SECRET_KEY = prevKey;
     }
   });
 });
