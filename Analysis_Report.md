@@ -617,3 +617,17 @@
 * **Impact:**
   - Repository GitHub dan struktur proyek jauh lebih bersih, ringan (bebas berkas duplikat/usang >1.3 MB di Git dan >23 MB arsip lama di lokal), serta bebas dari kebocoran kredensial.
   - Paket `rohkris-build.zip` siap diunggah langsung ke folder aplikasi mandiri (`/home/<akun>/rohkris`) di cPanel dengan jaminan isolasi penuh tanpa mengganggu website lain di akun hosting yang sama.
+
+
+## [DONE] Pembaruan Keamanan Next.js dari `16.4.2` ke `16.4.6` pada Worktree Terisolasi
+
+* **Status:** Selesai (Verified in Isolated Git Worktree)
+* **Feature:** Upgrade minor/patch keamanan `next` dan `eslint-config-next` dari `16.4.2` ke `16.4.6` beserta konfigurasi `experimental.agentUpgrade: "security"`
+* **Technical Implementation:**
+  1. Memeriksa cabang lokal, cabang remote `origin`, serta daftar Pull Request terbuka di GitHub REST API untuk memastikan tidak ada duplikasi pekerjaan upgrade.
+  2. Membuat Git worktree terisolasi di `c:\Best Project\Rohkris-next-upgrade-16.4.6` pada cabang `next-upgrade/security-16.4.6` sehingga direktori kerja utama `c:\Best Project\Rohkris` tetap tidak berubah.
+  3. Memperbarui `next` dan `eslint-config-next` ke versi `16.4.6` pada `package.json` dan `package-lock.json` guna menutup celah keamanan (*security advisory*) pada `16.4.2`.
+  4. Menambahkan `experimental.agentUpgrade: "security"` pada `next.config.ts` dengan mempertahankan seluruh konfigurasi aplikasi lainnya (`output: "standalone"`, `serverExternalPackages`, `serverActions.bodySizeLimit`, `images`, dan `headers`).
+  5. Memverifikasi `npx next --version` (`Next.js v16.4.6`), `npm test` (`122/122` lulus), `npm run lint` (`0` error/warning), `npm run build` (`16/16` halaman statis berhasil tanpa peringatan celah keamanan), dan `npm run typecheck` (`0` error).
+* **Impact:**
+  - Aplikasi berjalan di atas Next.js `16.4.6` yang telah ditambal keamanannya tanpa regresi fungsional maupun perubahan perilaku produksi.

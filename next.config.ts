@@ -4,11 +4,12 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   // Hasil build mandiri (.next/standalone/server.js) untuk hosting cPanel
-  // "Setup Node.js App" — tidak perlu node_modules lengkap di server.
+  // "Setup Node.js App" - tidak perlu node_modules lengkap di server.
   output: "standalone",
   // Driver MySQL dimuat langsung dari node_modules, tidak di-bundle.
   serverExternalPackages: ["mysql2", "nodemailer"],
   experimental: {
+    agentUpgrade: "security",
     serverActions: {
       // Unggahan poster/foto hingga 5 MB (lib/validation/schemas.ts) +
       // ruang untuk overhead multipart. Bawaan Next.js hanya 1 MB.
