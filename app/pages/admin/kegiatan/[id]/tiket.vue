@@ -14,7 +14,7 @@ const route = useRoute();
 const eventId = computed(() => String(route.params.id ?? ""));
 const headers = useRequestHeaders(["cookie"]);
 
-const { data, error } = await useAsyncData<AdminEventTicketsResponse>(
+const { data, error, refresh } = await useAsyncData<AdminEventTicketsResponse>(
   () => `admin-event-tickets-${eventId.value}`,
   () =>
     $fetch<AdminEventTicketsResponse>(
@@ -72,6 +72,7 @@ useHead({
         :banner-url="data.event.cover_image_url"
         :ticket-design="data.event.ticket_design"
         :tickets="data.tickets"
+        @refresh="refresh()"
       />
     </template>
   </div>

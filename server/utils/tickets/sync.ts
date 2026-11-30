@@ -228,6 +228,12 @@ export async function syncCollectiveTicketsForEventInTx(
             WHERE ticket_id = ?`,
           [respTickets[0].id],
         );
+        for (const extraTicket of respTickets.slice(1)) {
+          await tx.execute(
+            "DELETE FROM event_tickets WHERE id = ? AND checkin_status = 'unattended'",
+            [extraTicket.id],
+          );
+        }
       }
       continue;
     }
@@ -276,9 +282,16 @@ export async function syncCollectiveTicketsForEventInTx(
             WHERE id = ?`,
           [repName, repName, resolved.representativePhone, headcount, primaryTicketId],
         );
+        // Bersihkan tiket tambahan yang belum dipakai bila sebelumnya mode per_participant.
+        for (const extraTicket of respTickets.slice(1)) {
+          await tx.execute(
+            "DELETE FROM event_tickets WHERE id = ? AND checkin_status = 'unattended'",
+            [extraTicket.id],
+          );
+        }
       }
 
-      // Sinkronkan baris ticket_participants tanpa membuang status hadir yang sudah tercatat
+      // Sinkronkan baris ticket_participants via diff-based upsert (tidak menghapus & re-insert yang sudah ada)
       const oldMembers = await tx.query<{
         id: string;
         participant_name: string;
@@ -291,8 +304,6 @@ export async function syncCollectiveTicketsForEventInTx(
       );
 
       const usedOldIds = new Set<string>();
-      await tx.execute("DELETE FROM ticket_participants WHERE ticket_id = ?", [primaryTicketId]);
-
       for (let i = 0; i < resolved.participants.length; i += 1) {
         const p = resolved.participants[i]!;
         const matchedOld = oldMembers.find(
@@ -300,22 +311,37 @@ export async function syncCollectiveTicketsForEventInTx(
             !usedOldIds.has(m.id) &&
             m.participant_name.trim().toLowerCase() === p.name.trim().toLowerCase(),
         );
-        if (matchedOld) usedOldIds.add(matchedOld.id);
+        if (matchedOld) {
+          usedOldIds.add(matchedOld.id);
+          await tx.execute(
+            `UPDATE ticket_participants
+                SET sort_order = ?, participant_name = ?, participant_note = ?
+              WHERE id = ?`,
+            [i + 1, p.name.slice(0, MAX_ATTENDEE_NAME_LENGTH), p.note ?? null, matchedOld.id],
+          );
+        } else {
+          await tx.execute(
+            `INSERT INTO ticket_participants
+               (id, ticket_id, sort_order, participant_name, participant_note, checkin_status, checkin_at, checked_in_by)
+             VALUES (?, ?, ?, ?, ?, 'unattended', NULL, NULL)`,
+            [
+              makeId(),
+              primaryTicketId,
+              i + 1,
+              p.name.slice(0, MAX_ATTENDEE_NAME_LENGTH),
+              p.note ?? null,
+            ],
+          );
+        }
+      }
 
+      const staleUnattendedIds = oldMembers
+        .filter((m) => !usedOldIds.has(m.id) && m.checkin_status !== "attended")
+        .map((m) => m.id);
+      if (staleUnattendedIds.length > 0) {
         await tx.execute(
-          `INSERT INTO ticket_participants
-             (id, ticket_id, sort_order, participant_name, participant_note, checkin_status, checkin_at, checked_in_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            matchedOld?.id ?? makeId(),
-            primaryTicketId,
-            i + 1,
-            p.name.slice(0, MAX_ATTENDEE_NAME_LENGTH),
-            p.note ?? null,
-            matchedOld?.checkin_status ?? "unattended",
-            matchedOld?.checkin_at ?? null,
-            matchedOld?.checked_in_by ?? null,
-          ],
+          `DELETE FROM ticket_participants WHERE ticket_id = ? AND id IN (${staleUnattendedIds.map(() => "?").join(", ")})`,
+          [primaryTicketId, ...staleUnattendedIds],
         );
       }
 

@@ -40,15 +40,24 @@ useHead({
   link: [{ key: "canonical", rel: "canonical", href: `${siteUrl}/kontak` }],
 });
 
-const { data } = await useAsyncData<PublicBootstrapResponse>(
+const { data, error, refresh } = await useAsyncData<PublicBootstrapResponse>(
   "site-bootstrap",
   () => $fetch<PublicBootstrapResponse>("/api/public/bootstrap"),
   {
+    getCachedData: (key, nuxtApp) =>
+      nuxtApp.payload.data[key] ?? nuxtApp.static.data[key],
     default: () => ({ configured: true, settings: {}, aboutBodyHtml: "" }),
   },
 );
 
+const failed = computed(() => Boolean(error.value));
 const settings = computed(() => data.value?.settings ?? {});
+const telHref = computed(() => {
+  const raw = settings.value.contact_phone?.trim();
+  if (!raw) return null;
+  const cleaned = raw.replace(/[^+\d]/g, "");
+  return cleaned.length >= 6 ? `tel:${cleaned}` : null;
+});
 const sosialAktif = computed(() =>
   SOSIAL.flatMap((item) => {
     const href = settings.value[item.key];
@@ -112,7 +121,14 @@ const adaKontak = computed(() =>
               </span>
             </dt>
             <dd class="mt-1.5 flex min-h-11 items-center break-words text-navy-600">
-              {{ settings.contact_phone }}
+              <a
+                v-if="telHref"
+                :href="telHref"
+                class="inline-flex min-h-11 items-center underline decoration-navy-300 underline-offset-4 transition-colors hover:text-navy-950 hover:decoration-navy-950"
+              >
+                {{ settings.contact_phone }}
+              </a>
+              <span v-else>{{ settings.contact_phone }}</span>
             </dd>
           </div>
         </dl>
@@ -155,7 +171,15 @@ const adaKontak = computed(() =>
         </ul>
       </section>
 
-      <section v-if="!adaKontak && sosialAktif.length === 0" aria-labelledby="judul-kontak-kosong">
+      <UiErrorState v-if="failed">
+        <template #action>
+          <UiButton variant="secondary" @click="refresh()">
+            Coba lagi
+          </UiButton>
+        </template>
+      </UiErrorState>
+
+      <section v-if="!failed && !adaKontak && sosialAktif.length === 0" aria-labelledby="judul-kontak-kosong">
         <h2 id="judul-kontak-kosong" class="sr-only">
           Kanal kontak
         </h2>

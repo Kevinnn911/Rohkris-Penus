@@ -27,7 +27,9 @@ const props = withDefaults(
 
 const requestUrl = useRequestURL();
 const tersalin = ref(false);
+const gagalSalinEdit = ref(false);
 const tersalinTiketUrl = ref(false);
+const gagalSalinTiketUrl = ref(false);
 
 const editUrl = computed(() => {
   if (!props.editPath) return null;
@@ -48,24 +50,46 @@ function selectInputText(event: FocusEvent) {
   target?.select();
 }
 
+async function salinTeksKeClipboard(teks: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(teks);
+      return true;
+    } catch {
+      // Lanjut ke fallback execCommand untuk WebView/HTTP.
+    }
+  }
+  if (typeof document === "undefined") return false;
+  const textarea = document.createElement("textarea");
+  textarea.value = teks;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  document.body.appendChild(textarea);
+  textarea.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+  return ok;
+}
+
 async function copyPublicTicketUrl() {
   if (!props.publicTicketUrl) return;
-  try {
-    await navigator.clipboard.writeText(props.publicTicketUrl);
-    tersalinTiketUrl.value = true;
-  } catch {
-    tersalinTiketUrl.value = false;
-  }
+  const ok = await salinTeksKeClipboard(props.publicTicketUrl);
+  tersalinTiketUrl.value = ok;
+  gagalSalinTiketUrl.value = !ok;
 }
 
 async function copyEditUrl() {
   if (!editUrl.value) return;
-  try {
-    await navigator.clipboard.writeText(editUrl.value);
-    tersalin.value = true;
-  } catch {
-    tersalin.value = false;
-  }
+  const ok = await salinTeksKeClipboard(editUrl.value);
+  tersalin.value = ok;
+  gagalSalinEdit.value = !ok;
 }
 </script>
 
@@ -89,8 +113,8 @@ async function copyEditUrl() {
       <p v-if="emailQueued" class="mx-auto mt-2 max-w-md text-sm text-navy-500">
         {{
           ticketList.length > 0
-            ? "E-Tiket resmi Anda juga telah dikirim langsung ke alamat email yang didaftarkan."
-            : "Salinan jawaban Anda juga telah dikirim langsung ke alamat email yang didaftarkan."
+            ? "E-Tiket resmi Anda sedang dikirim ke alamat email yang didaftarkan (cek kotak masuk/spam beberapa saat lagi)."
+            : "Salinan jawaban Anda sedang dikirim ke alamat email yang didaftarkan."
         }}
       </p>
     </div>
@@ -196,6 +220,9 @@ async function copyEditUrl() {
           {{ tersalinTiketUrl ? "Tersalin" : "Salin Tautan" }}
         </UiButton>
       </div>
+      <p v-if="gagalSalinTiketUrl" class="mt-2 text-xs text-crimson-700">
+        Salin otomatis diblokir browser. Ketuk kotak tautan di atas lalu pilih Salin manual.
+      </p>
     </div>
 
     <!-- Kartu CTA Undangan Grup / Saluran WhatsApp (Aktif Mandiri ON/OFF) -->
@@ -246,6 +273,9 @@ async function copyEditUrl() {
           {{ tersalin ? "Tersalin" : "Salin" }}
         </UiButton>
       </div>
+      <p v-if="gagalSalinEdit" class="mt-2 text-xs text-crimson-700">
+        Salin otomatis diblokir browser. Ketuk kotak tautan di atas lalu pilih Salin manual.
+      </p>
     </div>
 
     <div v-if="backHref" class="mt-8 print:hidden">

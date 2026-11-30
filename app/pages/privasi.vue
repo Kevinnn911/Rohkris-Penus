@@ -47,6 +47,8 @@ const { data } = await useAsyncData<PublicBootstrapResponse>(
   "site-bootstrap",
   () => $fetch<PublicBootstrapResponse>("/api/public/bootstrap"),
   {
+    getCachedData: (key, nuxtApp) =>
+      nuxtApp.payload.data[key] ?? nuxtApp.static.data[key],
     default: () => ({ configured: true, settings: {}, aboutBodyHtml: "" }),
   },
 );
@@ -176,7 +178,8 @@ const settings = computed(() => data.value?.settings ?? {});
                 <a :href="`mailto:${settings.contact_email}`">{{ settings.contact_email }}</a>
               </template>
               <template v-else>
-                {{ " " }}melalui kanal yang tercantum pada halaman Kontak
+                {{ " " }}melalui kanal yang tercantum pada
+                <NuxtLink to="/kontak">halaman Kontak</NuxtLink>
               </template>.
             </p>
           </div>

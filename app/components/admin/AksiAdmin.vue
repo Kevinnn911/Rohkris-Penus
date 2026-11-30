@@ -22,8 +22,11 @@ async function jalankan(fn: () => Promise<AdminActionResult>): Promise<AdminActi
       emit("updated");
     }
     return hasil;
-  } catch {
-    return { ok: false, message: "Terjadi gangguan. Silakan coba lagi." };
+  } catch (err) {
+    return {
+      ok: false,
+      message: parseAdminFetchError(err, "Terjadi gangguan. Silakan coba lagi.").message,
+    };
   }
 }
 
@@ -70,10 +73,12 @@ function ubahPeran(role: AdminRole) {
       :on-aksi="() => ubahStatus(true)"
     />
 
-    <AdminTombolAksi
+    <AdminTombolKonfirmasi
       v-if="props.role !== 'super_admin'"
       label="Jadikan Super Admin"
-      :on-aksi="() => ubahPeran('super_admin')"
+      :pesan-konfirmasi="`Angkat ${props.nama} menjadi Super Admin? Super Admin memiliki hak penuh termasuk mengelola dan mencabut akun admin lain.`"
+      :on-konfirmasi="() => ubahPeran('super_admin')"
+      label-loading="Memproses&#x2026;"
     />
     <AdminTombolAksi
       v-else

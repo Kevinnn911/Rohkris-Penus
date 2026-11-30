@@ -12,7 +12,10 @@ import {
   MAX_BENEFIT_KEY_LENGTH,
   MAX_BENEFIT_NAME_LENGTH,
 } from "#shared/utils/tickets/constants";
-import { getAdminSecretKey } from "~~/server/utils/env";
+import {
+  getPreviousTicketSigningSecret,
+  getTicketSigningSecret,
+} from "~~/server/utils/env";
 
 export {
   DEFAULT_TICKET_BENEFITS,
@@ -42,15 +45,39 @@ export function generateTicketCode(eventSlug: string): string {
   return `ROH-${prefix}-${rand}`;
 }
 
+function signWithSecret(secret: string, payload: string): string {
+  return createHmac("sha256", secret).update(payload).digest("hex").slice(0, 16);
+}
+
+function verifyPayloadSignature(payload: string, providedSignature: string | null | undefined): boolean {
+  const primary = getTicketSigningSecret();
+  if (!primary) return false;
+  const cleanSig = (providedSignature ?? "").trim().toLowerCase();
+  if (!cleanSig) return false;
+
+  const candidates = [primary];
+  const previous = getPreviousTicketSigningSecret();
+  if (previous && previous !== primary) {
+    candidates.push(previous);
+  }
+
+  const bufProvided = Buffer.from(cleanSig, "utf8");
+  for (const secret of candidates) {
+    const expectedSig = signWithSecret(secret, payload).toLowerCase();
+    const bufExpected = Buffer.from(expectedSig, "utf8");
+    if (bufProvided.length === bufExpected.length && timingSafeEqual(bufProvided, bufExpected)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Membuat HMAC signature 16 karakter untuk validasi keaslian kode tiket.
  */
 export function signTicketCode(ticketCode: string): string {
-  const secret = getAdminSecretKey();
-  return createHmac("sha256", secret)
-    .update(ticketCode.trim().toUpperCase())
-    .digest("hex")
-    .slice(0, 16);
+  const secret = getTicketSigningSecret();
+  return signWithSecret(secret, ticketCode.trim().toUpperCase());
 }
 
 /**
@@ -60,27 +87,17 @@ export function verifyTicketSignature(
   ticketCode: string,
   providedSignature: string | null | undefined,
 ): boolean {
-  if (!getAdminSecretKey()) return false;
   const cleanCode = ticketCode.trim().toUpperCase();
-  const cleanSig = (providedSignature ?? "").trim().toLowerCase();
-  if (!cleanCode || !cleanSig) return false;
-
-  const expectedSig = signTicketCode(cleanCode).toLowerCase();
-  const bufProvided = Buffer.from(cleanSig, "utf8");
-  const bufExpected = Buffer.from(expectedSig, "utf8");
-  if (bufProvided.length !== bufExpected.length) return false;
-  return timingSafeEqual(bufProvided, bufExpected);
+  if (!cleanCode) return false;
+  return verifyPayloadSignature(cleanCode, providedSignature);
 }
 
 /**
  * Membuat HMAC signature 16 karakter untuk akses daftar seluruh tiket dalam satu kiriman rombongan.
  */
 export function signResponseGroupToken(responseId: string): string {
-  const secret = getAdminSecretKey();
-  return createHmac("sha256", secret)
-    .update(`GROUP:${responseId.trim()}`)
-    .digest("hex")
-    .slice(0, 16);
+  const secret = getTicketSigningSecret();
+  return signWithSecret(secret, `GROUP:${responseId.trim()}`);
 }
 
 /**
@@ -90,16 +107,9 @@ export function verifyResponseGroupSignature(
   responseId: string,
   providedSignature: string | null | undefined,
 ): boolean {
-  if (!getAdminSecretKey()) return false;
   const cleanId = responseId.trim();
-  const cleanSig = (providedSignature ?? "").trim().toLowerCase();
-  if (!cleanId || !cleanSig) return false;
-
-  const expectedSig = signResponseGroupToken(cleanId).toLowerCase();
-  const bufProvided = Buffer.from(cleanSig, "utf8");
-  const bufExpected = Buffer.from(expectedSig, "utf8");
-  if (bufProvided.length !== bufExpected.length) return false;
-  return timingSafeEqual(bufProvided, bufExpected);
+  if (!cleanId) return false;
+  return verifyPayloadSignature(`GROUP:${cleanId}`, providedSignature);
 }
 
 /**
@@ -149,7 +159,7 @@ export function buildPublicTicketPngUrl(
  * Jika input berformat payload QR tetapi signature hilang atau tidak cocok, mengembalikan false.
  */
 export function verifyScannedQrSignature(scannedText: string): boolean {
-  if (!getAdminSecretKey()) return false;
+  if (!getTicketSigningSecret()) return false;
   const trimmed = scannedText.trim();
   if (!trimmed) return false;
 

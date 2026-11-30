@@ -20,7 +20,7 @@ const props = defineProps<{
           aria-label="Breadcrumb"
           class="mb-8 flex justify-center"
         >
-          <ol class="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full bg-white px-4 py-1.5 text-sm text-navy-600 ring-1 ring-inset ring-navy-200/80">
+          <ol class="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl bg-white px-4 py-1.5 text-sm text-navy-600 ring-1 ring-inset ring-navy-200/80 sm:rounded-full">
             <li
               v-for="(item, index) in props.breadcrumb"
               :key="`${item.label}-${index}`"

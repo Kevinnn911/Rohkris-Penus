@@ -317,6 +317,7 @@ CREATE TABLE IF NOT EXISTS form_responses (
   respondent_email VARCHAR(254)      NULL,
   email_norm       VARCHAR(254)      NULL,
   dedupe_key       VARCHAR(254)      NULL,
+  idempotency_key  VARCHAR(64)       NULL,
   answers          LONGTEXT          NOT NULL,
   edit_token_hash  CHAR(64)          NULL,
   edit_count       SMALLINT UNSIGNED NOT NULL DEFAULT 0,
@@ -328,6 +329,7 @@ CREATE TABLE IF NOT EXISTS form_responses (
   edited_at        DATETIME(3)       NULL,
   PRIMARY KEY (id),
   UNIQUE KEY form_responses_dedupe_uq (form_id, dedupe_key),
+  UNIQUE KEY form_responses_idempotency_uq (form_id, idempotency_key),
   UNIQUE KEY form_responses_edit_token_uq (edit_token_hash),
   KEY form_responses_form_submitted_idx (form_id, submitted_at),
   KEY form_responses_form_email_idx (form_id, email_norm),
@@ -443,3 +445,7 @@ CREATE TABLE IF NOT EXISTS form_rate_events (
   KEY form_rate_events_email_idx (kind, email_norm, created_at),
   KEY form_rate_events_created_idx (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Tandai migrasi bawaan allow_edit=0 sudah aktif pada instalasi baru
+INSERT IGNORE INTO site_settings (id, `key`, value)
+VALUES ('00000000-0000-4000-8000-000000000001', 'migration_allow_edit_default_off_v1', '1');

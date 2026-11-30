@@ -1,6 +1,6 @@
 <!-- File: app/components/site/KategoriFleksibel.vue -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 
 import { EVENT_CATEGORIES, type EventCategory } from "#shared/types/db";
 
@@ -17,9 +17,6 @@ const props = withDefaults(
     jumlahPerKategori: undefined,
   },
 );
-
-const containerRef = ref<HTMLDivElement | null>(null);
-const containerWidth = ref(1000);
 
 const total = computed(() => props.kategoriList.length);
 
@@ -39,8 +36,8 @@ const isNormalizing = ref(false);
 
 let isNavigating = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
-let resizeObserver: ResizeObserver | null = null;
 const touchStartX = ref<number | null>(null);
+const touchStartY = ref<number | null>(null);
 
 watch(total, (nextTotal) => {
   if (nextTotal > 0) {
@@ -100,68 +97,52 @@ function handleKeyDown(event: KeyboardEvent) {
   }
 
   if (event.key === "ArrowLeft") {
+    event.preventDefault();
     navigasi(-1);
   } else if (event.key === "ArrowRight") {
+    event.preventDefault();
     navigasi(1);
   }
 }
 
 function handleTouchStart(event: TouchEvent) {
   touchStartX.value = event.touches[0]?.clientX ?? null;
+  touchStartY.value = event.touches[0]?.clientY ?? null;
 }
 
 function handleTouchEnd(event: TouchEvent) {
   if (touchStartX.value === null) return;
-  const touchEndX = event.changedTouches[0]?.clientX ?? 0;
-  const selisih = touchStartX.value - touchEndX;
-  if (Math.abs(selisih) > 40) {
-    if (selisih > 0) {
+  const touch = event.changedTouches[0];
+  const touchEndX = touch?.clientX ?? touchStartX.value;
+  const touchEndY = touch?.clientY ?? (touchStartY.value ?? 0);
+  const dx = touchStartX.value - touchEndX;
+  const dy = (touchStartY.value ?? touchEndY) - touchEndY;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    if (dx > 0) {
       navigasi(1);
     } else {
       navigasi(-1);
     }
   }
   touchStartX.value = null;
+  touchStartY.value = null;
 }
 
-onMounted(() => {
-  const el = containerRef.value;
-  if (el) {
-    const w = el.getBoundingClientRect().width;
-    if (w > 0) {
-      containerWidth.value = w;
-    }
-    if (typeof ResizeObserver !== "undefined") {
-      resizeObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          const measured = entry.contentRect.width;
-          if (measured > 0) {
-            containerWidth.value = measured;
-          }
-        }
-      });
-      resizeObserver.observe(el);
-    }
-  }
-  window.addEventListener("keydown", handleKeyDown);
-});
+function handleTouchCancel() {
+  touchStartX.value = null;
+  touchStartY.value = null;
+}
 
 onUnmounted(() => {
-  resizeObserver?.disconnect();
-  window.removeEventListener("keydown", handleKeyDown);
   if (timer) {
     clearTimeout(timer);
     timer = null;
   }
 });
 
-const cardWidth = computed(() =>
-  containerWidth.value < 640 ? Math.min(containerWidth.value * 0.72, 280) : 340,
-);
-const gap = computed(() => (containerWidth.value < 640 ? 12 : 24));
-const step = computed(() => cardWidth.value + gap.value);
-const currentOffset = computed(
-  () => (containerWidth.value - cardWidth.value) / 2 - currentIndex.value * step.value,
+const trackTransform = computed(
+  () =>
+    `translate3d(calc(50cqi - ${currentIndex.value + 0.5} * var(--carousel-card-w) - ${currentIndex.value} * var(--carousel-gap)), 0, 0)`,
 );
 const activeKategoriIndex = computed(() =>
   total.value > 0 ? ((currentIndex.value % total.value) + total.value) % total.value : 0,
@@ -180,7 +161,7 @@ const cardTransition = computed(() =>
 </script>
 
 <template>
-  <section :aria-labelledby="props.judulId" class="space-y-7">
+  <section :aria-labelledby="props.judulId" class="space-y-7" @keydown="handleKeyDown">
     <!-- Baris heading dan kontrol navigasi -->
     <div class="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
       <slot name="heading">{{ props.heading }}</slot>
@@ -214,27 +195,27 @@ const cardTransition = computed(() =>
 
     <!-- Viewport Carousel dengan Tinggi Terkunci Permanen (Zero-CLS) -->
     <div
-      ref="containerRef"
-      class="relative mx-auto w-full min-h-[21rem] sm:min-h-[25rem] overflow-x-clip py-3"
-      @touchstart="handleTouchStart"
+      class="kategori-carousel-viewport relative mx-auto w-full min-h-[21rem] sm:min-h-[25rem] overflow-x-clip py-3"
+      @touchstart.passive="handleTouchStart"
       @touchend="handleTouchEnd"
+      @touchcancel="handleTouchCancel"
     >
       <div
         :style="{
-          transform: `translate3d(${currentOffset}px, 0, 0)`,
+          transform: trackTransform,
           transition: isTransitioning
             ? 'transform 600ms cubic-bezier(0.16, 1, 0.3, 1)'
             : 'none',
-          gap: `${gap}px`,
         }"
-        class="flex items-end will-change-transform transform-gpu"
+        class="kategori-carousel-track flex items-end will-change-transform transform-gpu"
       >
         <div
           v-for="(kategori, i) in extendedList"
           :key="i"
-          :style="{ width: `${cardWidth}px` }"
+          style="width: var(--carousel-card-w)"
           :aria-current="i - currentIndex === 0 ? 'true' : undefined"
-          :aria-hidden="Math.abs(i - currentIndex) > 2 ? 'true' : undefined"
+          :aria-hidden="Math.abs(i - currentIndex) > 1 ? 'true' : undefined"
+          :inert="Math.abs(i - currentIndex) > 1"
           :role="i - currentIndex === -1 || i - currentIndex === 1 ? 'button' : undefined"
           :tabindex="i - currentIndex === -1 || i - currentIndex === 1 ? 0 : -1"
           :aria-label="
@@ -334,7 +315,7 @@ const cardTransition = computed(() =>
                   )
                 "
               >
-                <p class="text-[0.65rem] sm:text-xs font-semibold uppercase tracking-wider text-navy-400 group-hover:text-gold-600 transition-colors duration-300 truncate">
+                <p class="text-[0.65rem] sm:text-xs font-semibold uppercase tracking-wider text-navy-600 group-hover:text-gold-600 transition-colors duration-300 truncate">
                   {{ i - currentIndex === -1 ? "Sebelumnya" : "Berikutnya" }}
                 </p>
               </div>
@@ -360,7 +341,7 @@ const cardTransition = computed(() =>
                     cardTransition,
                     i - currentIndex === 0
                       ? 'text-navy-200 opacity-100'
-                      : 'text-navy-500 opacity-80',
+                      : 'text-navy-600 opacity-100',
                   )
                 "
               >
@@ -373,7 +354,7 @@ const cardTransition = computed(() =>
                   cn(
                     'mt-1 text-[0.7rem] sm:text-xs font-medium',
                     cardTransition,
-                    i - currentIndex === 0 ? 'text-gold-200' : 'text-navy-400',
+                    i - currentIndex === 0 ? 'text-gold-200' : 'text-navy-600',
                   )
                 "
               >
@@ -395,7 +376,8 @@ const cardTransition = computed(() =>
             >
               <NuxtLink
                 :to="`/kegiatan?kategori=${encodeURIComponent(kategori)}`"
-                class="pressable group/cta inline-flex w-full items-center justify-between gap-1.5 sm:gap-2 rounded-full bg-gold-300 px-3.5 py-2.5 sm:px-5 sm:py-3 text-xs sm:text-sm font-semibold text-navy-950 hover:bg-gold-200"
+                :tabindex="i === currentIndex ? 0 : -1"
+                class="pressable group/cta inline-flex min-h-11 w-full items-center justify-between gap-1.5 sm:gap-2 rounded-full bg-gold-300 px-3.5 py-2.5 sm:px-5 sm:py-3 text-xs sm:text-sm font-semibold text-navy-950 hover:bg-gold-200"
                 @click.stop
               >
                 <span class="truncate">

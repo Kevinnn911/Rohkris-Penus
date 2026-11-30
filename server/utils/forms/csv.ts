@@ -23,6 +23,7 @@ export type CsvResponse = {
   submittedAt: string;
   editedAt: string | null;
   email: string | null;
+  participantCount?: number;
   answers: StoredAnswers;
   /** Definisi versi saat respons dikirim (untuk label opsi yang sudah dihapus). */
   versionDefinition?: FormDefinition | null;
@@ -31,10 +32,10 @@ export type CsvResponse = {
 
 export const CSV_BOM = "\uFEFF";
 
-/** Mengamankan & mengutip satu sel. */
+/** Mengamankan & mengutip satu sel (menutup formula injection termasuk spasi awal & pipe). */
 export function csvCell(value: string, delimiter: CsvDelimiter = ","): string {
   let v = value.replace(/\r\n?/g, "\n");
-  if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`;
+  if (/^[\s\t\r\n]*[=+\-@|]/.test(v)) v = `'${v}`;
   const perluKutip = v.includes(delimiter) || v.includes('"') || v.includes("\n") || /^\s|\s$/.test(v);
   return perluKutip ? `"${v.replace(/"/g, '""')}"` : v;
 }
@@ -120,7 +121,7 @@ export function buildCsv(
           daftarNama,
         );
       } else {
-        sel.push("", "", "", "1", "");
+        sel.push("", "", "", String(Math.max(1, Number(r.participantCount ?? 1))), "");
       }
     }
     for (const k of kolom) {

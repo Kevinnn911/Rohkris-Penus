@@ -38,6 +38,7 @@ export default defineEventHandler(async (event) => {
   return {
     configured: isDatabaseConfigured(),
     failed,
+    nowIso: now.toISOString(),
     events,
     totalPublished: semuaEvent.length,
     kategori: kategoriAktif,

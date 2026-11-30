@@ -1,6 +1,6 @@
 <!-- File: app/components/tiket/AksiUnduhTiket.vue -->
 <script setup lang="ts">
-import { onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 
 import type {
   AksiUnduhTiketBenefit,
@@ -55,13 +55,46 @@ const props = withDefaults(
 );
 
 const mengunduh = ref(false);
-const tersimpan = ref(false);
-let savedTimer: ReturnType<typeof setTimeout> | null = null;
+const membagikan = ref(false);
+const statusPesan = ref<string | null>(null);
+const inAppWebView = ref(false);
+const bisaBagikanFile = ref(false);
+let statusTimer: ReturnType<typeof setTimeout> | null = null;
+const pendingRevokeTimers: Array<ReturnType<typeof setTimeout>> = [];
+
+const serverDownloadUrl = computed(() => props.ticketDownloadUrl?.trim() || null);
+const safeFileName = computed(() => {
+  const cleanCode = props.ticketCode.replace(/[^A-Z0-9-]/gi, "") || "TIKET";
+  return `E-Tiket-${cleanCode}.png`;
+});
+
+onMounted(() => {
+  if (typeof navigator === "undefined") return;
+  const ua = navigator.userAgent || "";
+  inAppWebView.value =
+    /\b(WhatsApp|Instagram|FBAN|FBAV|Line|MicroMessenger|wv)\b/i.test(ua) ||
+    /; wv\)/i.test(ua);
+
+  try {
+    if (typeof navigator.share === "function" && typeof navigator.canShare === "function") {
+      const probe = new File([new Uint8Array([137, 80, 78, 71])], "probe.png", {
+        type: "image/png",
+      });
+      bisaBagikanFile.value = navigator.canShare({ files: [probe] });
+    }
+  } catch {
+    bisaBagikanFile.value = false;
+  }
+});
 
 onUnmounted(() => {
-  if (savedTimer) {
-    clearTimeout(savedTimer);
-    savedTimer = null;
+  if (statusTimer) {
+    clearTimeout(statusTimer);
+    statusTimer = null;
+  }
+  while (pendingRevokeTimers.length > 0) {
+    const t = pendingRevokeTimers.pop();
+    if (t) clearTimeout(t);
   }
 });
 
@@ -197,41 +230,82 @@ function formatCanvasCouponLabel(benefit: AksiUnduhTiketBenefit): string {
   return `${total}x ${benefit.name}`;
 }
 
-function markSaved() {
-  tersimpan.value = true;
-  if (savedTimer) clearTimeout(savedTimer);
-  savedTimer = setTimeout(() => {
-    tersimpan.value = false;
-  }, 3000);
+function tampilkanStatus(pesan: string) {
+  statusPesan.value = pesan;
+  if (statusTimer) clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => {
+    statusPesan.value = null;
+  }, 5000);
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  // Tunda pencabutan blob URL >= 60 detik agar browser seluler lambat tidak gagal mengunduh.
+  const revokeTimer = setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 60_000);
+  pendingRevokeTimers.push(revokeTimer);
+}
+
+async function bagikanGambarTiket() {
+  if (!serverDownloadUrl.value || typeof navigator === "undefined" || typeof navigator.share !== "function") {
+    return;
+  }
+  try {
+    membagikan.value = true;
+    const resp = await fetch(serverDownloadUrl.value, { cache: "no-store" });
+    if (!resp.ok) throw new Error("Gagal memuat gambar tiket");
+    const blob = await resp.blob();
+    if (blob.size === 0) throw new Error("Gambar tiket kosong");
+    const file = new File([blob], safeFileName.value, { type: "image/png" });
+    if (typeof navigator.canShare === "function" && !navigator.canShare({ files: [file] })) {
+      triggerBlobDownload(blob, safeFileName.value);
+      tampilkanStatus("Unduhan gambar dimulai.");
+      return;
+    }
+    await navigator.share({
+      title: `E-Tiket ${props.eventTitle}`,
+      text: `E-Tiket ${props.attendeeName} (${props.ticketCode})`,
+      files: [file],
+    });
+    tampilkanStatus("Tiket berhasil dibagikan atau disimpan.");
+  } catch (err) {
+    if ((err as { name?: string })?.name === "AbortError") return;
+    tampilkanStatus("Tidak bisa membuka menu simpan. Coba tahan gambar E-Tiket lalu pilih Simpan.");
+  } finally {
+    membagikan.value = false;
+  }
 }
 
 async function unduhGambarTiket() {
   try {
     mengunduh.value = true;
 
-    const serverUrl = props.ticketDownloadUrl?.trim();
+    const serverUrl = serverDownloadUrl.value;
     if (serverUrl) {
-      try {
-        const resp = await fetch(serverUrl, { cache: "no-store" });
-        if (resp.ok) {
-          const serverBlob = await resp.blob();
-          if (serverBlob.size > 0) {
-            const url = URL.createObjectURL(serverBlob);
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = `E-Tiket-${props.ticketCode}.png`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(url);
+      // Gunakan navigasi tautan langsung ber-header Content-Disposition: attachment
+      // agar tidak gagal akibat blokir blob: pada WhatsApp/Instagram WebView.
+      const link = document.createElement("a");
+      link.href = serverUrl;
+      link.download = safeFileName.value;
+      link.rel = "noopener";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
 
-            markSaved();
-            return;
-          }
-        }
-      } catch {
-        // Jatuh ke perender canvas lokal bila pengambilan berkas server gagal.
-      }
+      tampilkanStatus(
+        inAppWebView.value
+          ? "Unduhan dimulai. Bila tidak muncul, tahan gambar E-Tiket di atas lalu pilih Simpan."
+          : "Unduhan E-Tiket PNG dimulai.",
+      );
+      return;
     }
 
     const canvas = document.createElement("canvas");
@@ -758,60 +832,87 @@ async function unduhGambarTiket() {
     );
     if (!blob) throw new Error("Gagal mengonversi gambar tiket");
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `E-Tiket-${props.ticketCode}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    markSaved();
+    triggerBlobDownload(blob, safeFileName.value);
+    tampilkanStatus("Unduhan E-Tiket PNG dimulai.");
   } catch (err) {
     console.error("Gagal mengunduh gambar tiket:", err);
-    window.alert(
-      "Gagal mengunduh tiket sebagai gambar. Silakan gunakan tombol Cetak / Simpan PDF.",
-    );
+    tampilkanStatus("Gagal menyiapkan unduhan. Tahan gambar tiket untuk menyimpan atau ambil tangkapan layar.");
   } finally {
     mengunduh.value = false;
   }
 }
 
 function cetakTiket() {
+  if (inAppWebView.value) {
+    tampilkanStatus(
+      "Browser aplikasi chat tidak mendukung cetak langsung. Buka di Chrome/Safari atau ambil tangkapan layar.",
+    );
+    return;
+  }
   window.print();
 }
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center justify-center gap-3 print:hidden">
-    <UiButton
-      type="button"
-      variant="primary"
-      size="md"
-      :disabled="mengunduh"
-      class="font-semibold shadow-button"
-      @click="unduhGambarTiket"
-    >
-      <template v-if="tersimpan">
-        <UiIcon name="check" class="size-4" />
-        Tiket Tersimpan
-      </template>
-      <template v-else>
+  <div class="space-y-2.5 text-center print:hidden">
+    <div class="flex flex-wrap items-center justify-center gap-3">
+      <a
+        v-if="serverDownloadUrl"
+        :href="serverDownloadUrl"
+        :download="safeFileName"
+        class="pressable inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-navy-950 px-5 py-2.5 text-sm font-semibold text-white shadow-button hover:bg-navy-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy-950 focus-visible:ring-offset-2"
+        @click="tampilkanStatus(inAppWebView ? 'Unduhan dimulai. Bila tidak muncul, tahan gambar E-Tiket lalu pilih Simpan.' : 'Unduhan E-Tiket PNG dimulai.')"
+      >
+        <UiIcon name="download" class="size-4" />
+        Download Tiket (PNG)
+      </a>
+
+      <UiButton
+        v-else
+        type="button"
+        variant="primary"
+        size="md"
+        :disabled="mengunduh"
+        class="font-semibold shadow-button"
+        @click="unduhGambarTiket"
+      >
         <UiIcon name="download" class="size-4" />
         {{ mengunduh ? "Menyiapkan Gambar..." : "Download Tiket (PNG)" }}
-      </template>
-    </UiButton>
+      </UiButton>
 
-    <UiButton
-      type="button"
-      variant="secondary"
-      size="md"
-      class="font-medium"
-      @click="cetakTiket"
-    >
-      <UiIcon name="printer" class="size-4" />
-      Cetak / Simpan PDF
-    </UiButton>
+      <UiButton
+        v-if="serverDownloadUrl && bisaBagikanFile"
+        type="button"
+        variant="secondary"
+        size="md"
+        :disabled="membagikan"
+        class="font-medium"
+        @click="bagikanGambarTiket"
+      >
+        <UiIcon name="arrow-up-right" class="size-4" />
+        {{ membagikan ? "Menyiapkan..." : "Simpan / Bagikan" }}
+      </UiButton>
+
+      <UiButton
+        v-if="!inAppWebView"
+        type="button"
+        variant="secondary"
+        size="md"
+        class="font-medium"
+        @click="cetakTiket"
+      >
+        <UiIcon name="printer" class="size-4" />
+        Cetak / Simpan PDF
+      </UiButton>
+    </div>
+
+    <p v-if="statusPesan" role="status" class="mx-auto max-w-md text-xs font-medium text-navy-700">
+      {{ statusPesan }}
+    </p>
+
+    <p v-if="inAppWebView" class="mx-auto max-w-md text-xs leading-relaxed text-navy-600">
+      Tips di WhatsApp/Instagram: Anda juga dapat menahan gambar E-Tiket di atas lalu pilih
+      <strong>Simpan Gambar</strong>, atau ambil tangkapan layar (screenshot).
+    </p>
   </div>
 </template>

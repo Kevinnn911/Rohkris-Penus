@@ -446,3 +446,63 @@
 * **Root Cause:** Berbeda dengan Next.js yang otomatis memuat `.env.local`, Nuxt CLI (`nuxt dev`) secara bawaan hanya memuat berkas `.env`, sehingga konfigurasi `DATABASE_*` dan `ADMIN_SECRET_KEY` di `.env.local` tidak terbaca dan memunculkan pemberitahuan *"Website belum terhubung ke database"*.
 * **Solution:** Menambahkan pemuatan aman `process.loadEnvFile(".env.local")` di awal `nuxt.config.ts` apabila berkas `.env.local` tersedia (tanpa menimpa variabel environment yang sudah ditetapkan), serta mengembalikan `scripts.dev` pada `package.json` ke `"nuxt dev"` (port standar `3000`).
 * **Target Deadline:** Selesai (2026-11-30)
+
+
+## [P2] Pergeseran Awal (Left Shift / CLS) pada Carousel "Pilih Kategori" Saat Refresh Halaman
+
+* **Location:** `app/components/site/KategoriFleksibel.vue`, `app/assets/css/main.css`
+* **Severity:** Medium (Visual layout shift pada first paint / SSR sebelum hidrasi klien)
+* **Status:** Fixed
+* **Root Cause:** `KategoriFleksibel.vue` sebelumnya menginisialisasi lebar kontainer secara statis di JavaScript (`containerWidth = ref(1000)`) untuk menghitung `translate3d(...)` dalam satuan piksel. Saat SSR pada layar desktop (`max-w-7xl`, lebar dalam `1216px`), offset terhitung sebagai `-5494px` (pusat di `500px` alih-alih `608px`), sehingga seluruh jajaran 3 kartu tergeser `108px` ke kiri (dan tepi kiri kartu sebelumnya terpotong `-13.6px` oleh `overflow-x-clip`) hingga hidrasi klien selesai dan `onMounted()` mengukur lebar riil lalu melompatkannya kembali ke tengah.
+* **Solution:** Mengganti perhitungan posisi berbasis `containerWidth` + `ResizeObserver` di JavaScript menjadi *centering* murni CSS Container Queries (`.kategori-carousel-viewport { container-type: inline-size; }`, `.kategori-carousel-track` dengan `--carousel-card-w: min(72cqi, 280px)` / `340px` pada `@container (min-width: 640px)` dan `translate3d(calc(50cqi - ...), 0, 0)`), sehingga posisi carousel tepat di tengah secara simetris sejak frame SSR pertama tanpa lonjakan hidrasi maupun *reflow* JS.
+* **Target Deadline:** Selesai (2026-11-30)
+
+
+## [P0] Pemisahan Rahasia Kriptografi, Hardening Gerbang Admin/CSRF, Proteksi Anti-SSRF/PNG Bomb, & Penegakan RBAC
+
+* **Priority:** P0 (CRITICAL)
+* **Location:** `server/utils/env.ts`, `server/utils/auth/*`, `server/middleware/01.security-and-gate.ts`, `server/routes/admin/gate/[key].get.ts`, `server/utils/tickets/png.ts`, `server/utils/tickets/canvas2d.ts`, `server/utils/http.ts`, `server/api/admin/*`, `server/routes/admin/kegiatan/[id]/respons/*`, `app/app.vue`, `server/utils/data/public.ts`
+* **Severity:** Critical (Security, Access Control, & DoS Resilience)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Kunci gerbang `ADMIN_SECRET_KEY` dipakai ulang untuk HMAC E-Tiket dan token formulir tanpa mekanisme rotasi, perbandingan kunci gerbang belum constant-time dan belum memiliki IP throttling, serta ekstraksi IP klien mengambil entri paling kiri `X-Forwarded-For` yang mudah dipalsukan.
+  2. Beberapa endpoint sensitif (`settings.put`, `events/[id].delete`, `form.put`, `responses.delete`, `csv.get`, `berkas/[fileId].get`, `resend-email.post`) hanya memeriksa autentikasi login tanpa pemeriksaan peran (`super_admin`/`admin`), serta `resend-email.post` berpotensi membocorkan pesan galat internal SMTP.
+  3. Pemuatan poster eksternal di `canvas2d.ts` belum memblokir IP privat/metadata/DNS rebinding maupun redirect, decoder PNG di `png.ts` belum membatasi `maxOutputLength` dekompresi dan dimensi piksel, dan `parseMultipartToFormData` belum membatasi ukuran aliran *chunked*.
+  4. Rute PII publik (`/tiket/**`, `/api/public/tickets/**`, `/api/public/forms/**`, `/kegiatan/*/daftar/**`) belum diberi header `Cache-Control: private, no-store`, dan `site_settings` publik belum memakai allowlist eksplisit.
+* **Solution:**
+  1. Memisahkan `TICKET_SIGNING_SECRET` (+ `TICKET_SIGNING_SECRET_PREVIOUS`) dan `FORM_TOKEN_SECRET`, menerapkan `timingSafeEqual` + IP throttling di `gate-crypto.ts`, mengekstrak IP klien dari `cf-connecting-ip`/`x-real-ip`/rightmost XFF, memperkuat `assertSameOrigin` dengan `Sec-Fetch-Site` dan fallback `Referer`, menerapkan `BASELINE_CSP_HEADER`, serta menyetel `no-store` pada seluruh rute PII dan `Referrer-Policy: no-referrer` pada rute gerbang/tiket.
+  2. Menegakkan `requireRolesForApi(event, "super_admin", "admin")` pada seluruh endpoint administratif & unduhan respons sensitif serta menyamarkan galat internal pengiriman email.
+  3. Menambahkan validasi DNS/IP privat/metadata + `redirect: "error"` + batas streaming pada pemuatan poster, pembatasan `IHDR`/dimensi/`maxOutputLength` pada decoder PNG, pembatasan aliran byte pada `parseMultipartToFormData`, sanitasi `\u003c` pada JSON-LD, serta allowlist 15 key publik pada `getSiteSettings()`.
+* **Target Deadline:** Selesai (2026-11-30)
+
+
+## [P0] Race Condition Kuota/Check-In Konkurensi Tinggi, Bottleneck Email/PNG, & Kendala Unduh WhatsApp WebView
+
+* **Priority:** P0 (CRITICAL)
+* **Location:** `server/utils/db/*`, `server/utils/forms/public-submit.ts`, `server/utils/forms/email-queue.ts`, `server/utils/forms/rate-limit.ts`, `server/utils/tickets/png-cache.ts`, `server/utils/tickets/data.ts`, `server/utils/tickets/sync.ts`, `server/routes/tiket/[code]/png.get.ts`, `app/components/tiket/*`, `app/components/formulir/*`, `app/composables/useTicketScanner.ts`
+* **Severity:** Critical (Concurrency Data Integrity, Scalability, & Field Operations)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Pendaftaran serentak dari ratusan siswa di jaringan Wi-Fi sekolah (NAT IP tunggal) rentan terblokir rate limit lama, memicu *overbooking* kuota / kiriman ganda saat *double-tap*, menahan koneksi HTTP hingga 18 detik untuk pengiriman email SMTP sinkron, dan membebani CPU server akibat render PNG berulang tanpa cache.
+  2. Operasi check-in dan klaim kupon oleh banyak panitia secara paralel sebelumnya membaca lalu memperbarui baris tanpa penguncian `FOR UPDATE` + cek `affectedRows`, memungkinkan klaim ganda atau status tidak konsisten.
+  3. Di dalam WhatsApp WebView, tombol unduh Blob dengan `URL.revokeObjectURL` instan, `select-none` pada gambar tiket, pemotongan teks emoji/karakter kontrol pada perender PNG, serta nomor WA dengan karakter BiDi tak terlihat menghambat siswa saat mendaftar dan menyimpan E-Tiket.
+* **Solution:**
+  1. Menambahkan `DB_POOL_LIMIT` (default 20), `FORM_SUBMIT_RATE_LIMIT_PER_IP` (default 350/10m), `idempotency_key` unik pada `form_responses`, mutex per `formId` (`withFormWriteLock`), antrean email latar belakang terbatas (`MAX_CONCURRENT_JOBS = 2`, maks 5 lampiran CID PNG), serta cache LRU + *in-flight coalescing* + IP rate limit pada `/tiket/[code]/png`.
+  2. Menjadikan seluruh fungsi mutasi tiket (`claimCheckin`, `claimParticipantCheckin`, `claimBenefit`, `claimAll`, dan auto-confirm `all_in_one`) atomik dalam transaksi `FOR UPDATE` + verifikasi `affectedRows`, menolak acara `cancelled`, dan mempercepat pemindai kamera QR lapangan (`liveVideo` 720px, guard stream leak, timeout 10 detik, cooldown 2,5 detik).
+  3. Memperbaiki UX pendaftaran ponsel (`stripInvisiblePhoneChars` termasuk BiDi/NBSP, validasi berkas instan + kompresi JPEG otomatis, auto-save draft `sessionStorage`), sanitasi teks & proteksi layout pada perender PNG, serta unduhan PNG langsung + Web Share API + izin simpan tekan-tahan untuk WhatsApp WebView.
+* **Target Deadline:** Selesai (2026-11-30)
+
+
+## [P1] Cacat Aksesibilitas, Hidrasi SSR, Error State Palsu, & Pratinjau OpenGraph Relatif pada Halaman Publik
+
+* **Priority:** P1 (HIGH)
+* **Location:** `app/components/site/*`, `app/composables/useSlidingIndicator.ts`, `app/router.options.ts`, `app/pages/*`, `app/error.vue`, `app/app.vue`, `nuxt.config.ts`, `server/api/public/*`, `shared/utils/url.ts`, `app/pages/tiket/[code].vue`
+* **Severity:** High (Accessibility, Mobile UX, Hydration Stability, & Social Sharing)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Carousel `KategoriFleksibel` sebelumnya mengekspos 39 tautan tersembunyi ke navigasi Tab dan mengikat `ArrowLeft`/`ArrowRight` secara global ke `window`; menu ponsel `Navbar` mendorong seluruh halaman ke bawah saat dibuka; modal `Lightbox` tidak menggunakan `Teleport` dan berisiko menyisakan kunci gulir `overflow: hidden`; `EventCard` tidak memiliki `relative` untuk tautan overlay `after:inset-0`; serta warna utilitas `crimson-*` tak terdefinisi muncul pada banner batal di `tiket/[code].vue`.
+  2. Halaman daftar publik mengabaikan `error` dari `useAsyncData` (menampilkan state kosong palsu saat jaringan/DB terganggu), halaman detail menyamakan galat 5xx dengan 404, evaluasi tanggal klien `new Date()` berisiko menyebabkan *hydration mismatch*, dan `og:image` pada detail kegiatan/berita masih memakai path relatif `/uploads/...` sehingga gagal tampil di pratinjau tautan WhatsApp.
+* **Solution:**
+  1. Menambahkan `:inert`/`:tabindex` + guard *vertical swipe* pada `KategoriFleksibel`, overlay menu dapat digulir pada `Navbar`, `<Teleport to="body">` + *swipe* + dukungan media non-gambar pada `Lightbox`, pengukuran layout kebal transform pada `useSlidingIndicator`, `relative` pada `EventCard`, scrim kontras tinggi + `fetchpriority="high"` pada `HeroBackdrop`, `app/router.options.ts`, dan kelas `danger-*` valid pada `tiket/[code].vue`.
+  2. Menampilkan `<UiErrorState>` dengan tombol `"Coba lagi"` yang berfungsi, membedakan error 404 vs 503 di halaman detail, mengirim `nowIso` dari server API, mengonversi seluruh `og:image`/`twitter:image` via `toAbsoluteUrl()` + fallback `${siteUrl}/gedung-sekolah.jpg`, menyeimbangkan grid bento beranda, menghapus Markdown mentah di beranda, serta memperbaiki judul duplikat `/tentang` dan metadata `app.head` di `nuxt.config.ts`.
+* **Target Deadline:** Selesai (2026-11-30)

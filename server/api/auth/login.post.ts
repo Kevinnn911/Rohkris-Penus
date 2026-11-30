@@ -5,7 +5,11 @@ import { defineEventHandler, readBody } from "h3";
 import { loginSchema } from "#shared/utils/validation";
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
 import { hasAdminGateAccess, setAdminGateCookie } from "~~/server/utils/auth/gate";
-import { isGateKeyValid } from "~~/server/utils/auth/gate-crypto";
+import {
+  isGateAttemptThrottled,
+  isGateKeyValid,
+  recordGateFailure,
+} from "~~/server/utils/auth/gate-crypto";
 import { DUMMY_HASH, verifyPassword } from "~~/server/utils/auth/password";
 import {
   createSession,
@@ -19,6 +23,14 @@ import { isDatabaseConfigured } from "~~/server/utils/env";
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event);
 
+  const ip = getClientIp(event);
+  if (isGateAttemptThrottled(ip)) {
+    return {
+      ok: false,
+      message: "Terlalu banyak percobaan masuk. Tunggu 15 menit lalu coba lagi.",
+    };
+  }
+
   const rawBody = await readBody<Record<string, unknown>>(event).catch(() => undefined);
   const secretKey =
     typeof rawBody?.secretKey === "string"
@@ -29,8 +41,10 @@ export default defineEventHandler(async (event) => {
   const rawEmail = typeof rawBody?.email === "string" ? rawBody.email : "";
   const rawPassword = typeof rawBody?.password === "string" ? rawBody.password : "";
 
-  const hasGate = hasAdminGateAccess(event) || isGateKeyValid(secretKey);
-  if (!hasGate) {
+  const hasGateCookie = hasAdminGateAccess(event);
+  const hasValidSecret = !hasGateCookie && secretKey ? isGateKeyValid(secretKey) : false;
+  if (!hasGateCookie && !hasValidSecret) {
+    recordGateFailure(ip);
     return { ok: false, message: "Akses panel admin tidak diizinkan." };
   }
 
@@ -51,7 +65,6 @@ export default defineEventHandler(async (event) => {
   }
 
   const email = hasil.data.email.trim().toLowerCase();
-  const ip = getClientIp(event);
 
   if (await isLoginThrottled(email, ip)) {
     return {

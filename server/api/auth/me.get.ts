@@ -1,10 +1,15 @@
 // File: server/api/auth/me.get.ts
 
-import { defineEventHandler, getQuery } from "h3";
+import { defineEventHandler, getQuery, setResponseHeader } from "h3";
 
 import { hasAdminGateAccess } from "~~/server/utils/auth/gate";
-import { isGateKeyValid } from "~~/server/utils/auth/gate-crypto";
+import {
+  isGateAttemptThrottled,
+  isGateKeyValid,
+  recordGateFailure,
+} from "~~/server/utils/auth/gate-crypto";
 import { getAdminContext } from "~~/server/utils/auth/guard";
+import { getClientIp } from "~~/server/utils/auth/session";
 import { isDatabaseConfigured } from "~~/server/utils/env";
 
 export default defineEventHandler(async (event) => {
@@ -14,8 +19,20 @@ export default defineEventHandler(async (event) => {
 
   const query = getQuery(event);
   const rawKey = Array.isArray(query.key) ? query.key[0] : query.key;
-  const key = typeof rawKey === "string" ? rawKey : undefined;
-  const hasValidKeyParam = isGateKeyValid(key);
+  const key = typeof rawKey === "string" && rawKey.trim().length > 0 ? rawKey.trim() : undefined;
+
+  let hasValidKeyParam = false;
+  if (key) {
+    setResponseHeader(event, "Referrer-Policy", "no-referrer");
+    const ip = getClientIp(event);
+    if (!isGateAttemptThrottled(ip)) {
+      if (isGateKeyValid(key)) {
+        hasValidKeyParam = true;
+      } else {
+        recordGateFailure(ip);
+      }
+    }
+  }
 
   return {
     configured,

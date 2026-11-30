@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import mysql, { type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 
-import { getDatabaseConfig } from "~~/server/utils/env";
+import { getDatabaseConfig, getDbPoolLimit } from "~~/server/utils/env";
 
 /**
  * Akses MySQL untuk seluruh aplikasi.
@@ -24,11 +24,14 @@ export function getPool(): Pool {
   if (globalForDb.__rohkrisPool) return globalForDb.__rohkrisPool;
 
   const config = getDatabaseConfig();
+  const poolLimit = getDbPoolLimit();
   const pool = mysql.createPool({
     ...config,
     waitForConnections: true,
-    connectionLimit: 5,
-    maxIdle: 5,
+    connectionLimit: poolLimit,
+    maxIdle: poolLimit,
+    queueLimit: 100,
+    connectTimeout: 10_000,
     idleTimeout: 60_000,
     enableKeepAlive: true,
     charset: "utf8mb4",

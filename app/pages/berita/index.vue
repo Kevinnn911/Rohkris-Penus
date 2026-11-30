@@ -32,7 +32,7 @@ useHead({
   link: [{ key: "canonical", rel: "canonical", href: `${siteUrl}/berita` }],
 });
 
-const { data } = await useAsyncData<PublicBeritaResponse>(
+const { data, error, refresh } = await useAsyncData<PublicBeritaResponse>(
   "public-berita",
   () => $fetch<PublicBeritaResponse>("/api/public/berita"),
   {
@@ -40,7 +40,7 @@ const { data } = await useAsyncData<PublicBeritaResponse>(
   },
 );
 
-const failed = computed(() => data.value?.failed ?? false);
+const failed = computed(() => Boolean(error.value) || (data.value?.failed ?? false));
 const berita = computed(() => data.value?.posts ?? []);
 const utama = computed(() => berita.value[0]);
 const lainnya = computed(() => berita.value.slice(1));
@@ -56,7 +56,13 @@ const lainnya = computed(() => berita.value.slice(1));
     />
 
     <div class="mx-auto max-w-7xl px-4 pb-8 pt-16 sm:px-8 sm:pt-20">
-      <UiErrorState v-if="failed" />
+      <UiErrorState v-if="failed">
+        <template #action>
+          <UiButton variant="secondary" @click="refresh()">
+            Coba lagi
+          </UiButton>
+        </template>
+      </UiErrorState>
       <UiEmptyState
         v-else-if="!utama"
         icon="newspaper"
@@ -79,7 +85,7 @@ const lainnya = computed(() => berita.value.slice(1));
             title="Kabar Terkini"
             description="Recap kegiatan yang paling baru dipublikasikan."
           />
-          <div class="mt-10">
+          <div class="mt-10 animate-fade-up">
             <article class="card-interactive group relative grid gap-2 rounded-panel border border-navy-200/80 bg-white p-2.5 lg:grid-cols-12 lg:gap-4">
               <div class="relative aspect-[16/10] overflow-hidden rounded-panel-inner bg-navy-100 lg:col-span-7 lg:aspect-auto lg:min-h-[26rem]">
                 <img
@@ -153,7 +159,12 @@ const lainnya = computed(() => berita.value.slice(1));
             description="Jejak cerita dari kegiatan-kegiatan sebelumnya."
           />
           <ul class="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            <li v-for="post in lainnya" :key="post.id" class="flex">
+            <li
+              v-for="(post, idx) in lainnya"
+              :key="post.id"
+              class="flex animate-fade-up"
+              :style="{ animationDelay: `${Math.min(idx, 8) * 40}ms` }"
+            >
               <article class="card-interactive group relative flex w-full flex-col rounded-card border border-navy-200/80 bg-white p-2.5">
                 <div class="relative aspect-[4/3] overflow-hidden rounded-inner bg-navy-100">
                   <img

@@ -6,6 +6,7 @@ const requestUrl = useRequestURL();
 const configuredSiteUrl =
   typeof config.public.siteUrl === "string" ? config.public.siteUrl.trim() : "";
 const siteUrl = (configuredSiteUrl || requestUrl.origin).replace(/\/+$/, "");
+const defaultOgImage = `${siteUrl}/gedung-sekolah.jpg`;
 
 const structuredData = {
   "@context": "https://schema.org",
@@ -137,6 +138,16 @@ useHead({
         "Situs resmi Rohkris SMK Penus (Rohani Kristen SMK Plus Pelita Nusantara). Informasi lengkap jadwal ibadah, persekutuan doa, perayaan Natal, Paskah, retreat, dan dokumentasi kegiatan.",
     },
     {
+      key: "og:image",
+      property: "og:image",
+      content: defaultOgImage,
+    },
+    {
+      key: "og:image:alt",
+      property: "og:image:alt",
+      content: "Rohkris SMK Plus Pelita Nusantara",
+    },
+    {
       key: "twitter:card",
       name: "twitter:card",
       content: "summary_large_image",
@@ -152,20 +163,21 @@ useHead({
       content:
         "Situs resmi Rohkris SMK Penus (Rohani Kristen SMK Plus Pelita Nusantara). Pusat informasi kegiatan rohani siswa.",
     },
+    {
+      key: "twitter:image",
+      name: "twitter:image",
+      content: defaultOgImage,
+    },
   ],
   link: [
     { key: "canonical", rel: "canonical", href: `${siteUrl}/` },
     { rel: "author", href: siteUrl },
-    { rel: "icon", type: "image/png", sizes: "32x32", href: "/icon.png?v=2" },
-    { rel: "icon", sizes: "any", href: "/favicon.ico?v=2" },
-    { rel: "shortcut icon", href: "/favicon.ico?v=2" },
-    { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-icon.png?v=2" },
   ],
   script: [
     {
       key: "rohkris-json-ld",
       type: "application/ld+json",
-      innerHTML: JSON.stringify(structuredData),
+      innerHTML: JSON.stringify(structuredData).replace(/</g, "\\u003c"),
     },
   ],
 });

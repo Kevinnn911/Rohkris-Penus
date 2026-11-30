@@ -10,6 +10,7 @@ import {
   hashGateKey,
   isGateKeyValid,
 } from "~~/server/utils/auth/gate-crypto";
+import { isSecureCookieContext } from "~~/server/utils/auth/session";
 import { getAdminSecretKey } from "~~/server/utils/env";
 
 /** Memeriksa apakah permintaan saat ini memiliki izin gerbang admin yang valid via cookie. */
@@ -33,7 +34,7 @@ export function setAdminGateCookie(event: H3Event, key: string): boolean {
   setCookie(event, GATE_COOKIE_NAME, hashGateKey(key), {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isSecureCookieContext(event),
     path: "/",
     maxAge: GATE_COOKIE_MAX_AGE,
   });
@@ -46,7 +47,7 @@ export function clearAdminGateCookie(event: H3Event): void {
   deleteCookie(event, GATE_COOKIE_NAME, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isSecureCookieContext(event),
     path: "/",
   });
 }

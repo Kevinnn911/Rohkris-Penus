@@ -36,6 +36,35 @@ const defaultSiteUrl = (
 
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
+  app: {
+    head: {
+      htmlAttrs: {
+        lang: "id",
+      },
+      meta: [
+        {
+          key: "viewport",
+          name: "viewport",
+          content: "width=device-width, initial-scale=1, viewport-fit=cover",
+        },
+        {
+          key: "theme-color",
+          name: "theme-color",
+          content: "#f3f3f1",
+        },
+      ],
+      link: [
+        { rel: "icon", type: "image/png", sizes: "32x32", href: "/icon.png?v=2" },
+        { rel: "icon", sizes: "any", href: "/favicon.ico?v=2" },
+        { rel: "shortcut icon", href: "/favicon.ico?v=2" },
+        { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-icon.png?v=2" },
+      ],
+    },
+    pageTransition: {
+      name: "rohkris-page",
+      mode: "out-in",
+    },
+  },
   runtimeConfig: {
     public: {
       siteUrl: defaultSiteUrl,

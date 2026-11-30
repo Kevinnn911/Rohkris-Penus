@@ -10,7 +10,9 @@ definePageMeta({
   middleware: ["admin-auth"],
 });
 
+const route = useRoute();
 const headers = useRequestHeaders(["cookie"]);
+const isForbiddenNotice = computed(() => route.query.error === "forbidden");
 
 const { data, error } = await useAsyncData<AdminDashboardResponse>(
   "admin-dashboard",
@@ -83,6 +85,15 @@ const statCards = computed(() => {
   />
 
   <div v-else-if="data" class="space-y-12">
+    <div
+      v-if="isForbiddenNotice"
+      role="alert"
+      class="flex items-start gap-3 rounded-2xl border border-danger-600/20 bg-danger-50 px-4 py-3.5 text-sm font-medium text-danger-700"
+    >
+      <UiIcon name="alert" class="mt-px size-4 shrink-0" />
+      <span>Akun Anda tidak memiliki izin untuk membuka halaman yang diminta.</span>
+    </div>
+
     <header class="flex flex-wrap items-end justify-between gap-6">
       <div class="max-w-2xl">
         <p class="text-sm font-medium text-navy-600">Dashboard</p>

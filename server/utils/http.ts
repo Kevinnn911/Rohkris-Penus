@@ -65,13 +65,11 @@ export async function parseMultipartToFormData(
   event: H3Event,
   maxTotalBytes = DEFAULT_MULTIPART_MAX_BYTES,
 ): Promise<FormData> {
+  const maxAllowedStreamBytes = maxTotalBytes + MULTIPART_HEADER_OVERHEAD_BYTES;
   const rawLength = getRequestHeader(event, "content-length");
   if (rawLength) {
     const contentLength = Number(rawLength);
-    if (
-      Number.isFinite(contentLength) &&
-      contentLength > maxTotalBytes + MULTIPART_HEADER_OVERHEAD_BYTES
-    ) {
+    if (Number.isFinite(contentLength) && contentLength > maxAllowedStreamBytes) {
       throw createError({
         statusCode: 413,
         statusMessage: "Ukuran berkas melebihi batas",
@@ -79,8 +77,40 @@ export async function parseMultipartToFormData(
     }
   }
 
-  const parts = await readMultipartFormData(event);
-  return buildFormDataFromParts(parts, maxTotalBytes);
+  // Jaga batas aliran (streaming) untuk Transfer-Encoding: chunked agar body besar
+  // tidak pernah dibuffer penuh ke RAM sebelum ditolak.
+  let streamedBytes = 0;
+  let exceededStream = false;
+  const req = event.node?.req;
+  const onData = (chunk: Buffer | Uint8Array | string) => {
+    streamedBytes += typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.byteLength;
+    if (streamedBytes > maxAllowedStreamBytes && !exceededStream) {
+      exceededStream = true;
+      req?.destroy(new Error("MULTIPART_LIMIT_EXCEEDED"));
+    }
+  };
+  req?.on("data", onData);
+
+  try {
+    const parts = await readMultipartFormData(event);
+    if (exceededStream) {
+      throw createError({
+        statusCode: 413,
+        statusMessage: "Ukuran berkas melebihi batas",
+      });
+    }
+    return buildFormDataFromParts(parts, maxTotalBytes);
+  } catch (err) {
+    if (exceededStream) {
+      throw createError({
+        statusCode: 413,
+        statusMessage: "Ukuran berkas melebihi batas",
+      });
+    }
+    throw err;
+  } finally {
+    req?.off("data", onData);
+  }
 }
 
 /**

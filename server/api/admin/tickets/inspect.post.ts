@@ -96,6 +96,13 @@ export default defineEventHandler(async (event): Promise<TicketScanResult> => {
     };
   }
 
+  if (eventRow?.status === "cancelled") {
+    return {
+      ok: false,
+      message: `Kegiatan "${eventRow.title}" telah dibatalkan oleh panitia sehingga tiket ini tidak berlaku.`,
+    };
+  }
+
   const formRow = await queryOne<Pick<EventFormRow, "ticket_redemption_mode">>(
     "SELECT ticket_redemption_mode FROM event_forms WHERE event_id = ?",
     [ticket.event_id],
@@ -107,24 +114,19 @@ export default defineEventHandler(async (event): Promise<TicketScanResult> => {
   let autoConfirmed = false;
 
   if (redemptionMode === "all_in_one") {
-    const allBenefitsClaimed = ticket.benefits.every((b) => b.status === "claimed");
-    const allMembersAttended =
-      !ticket.participants ||
-      ticket.participants.length === 0 ||
-      ticket.participants.every((p) => p.checkin_status === "attended");
-    const alreadyFullyUsed =
-      ticket.checkin_status === "attended" && allBenefitsClaimed && allMembersAttended;
-
-    if (alreadyFullyUsed) {
-      status = "already_checked_in";
-    } else {
-      await claimAll(ticket.id, auth.admin.id);
-      const refreshed = await getTicketById(ticket.id);
-      if (refreshed) {
-        ticket = refreshed;
-      }
+    // Gunakan claimAll atomik (FOR UPDATE) agar 2 pintu yang memindai serentak
+    // hanya 1 yang memperoleh autoConfirmed = true dan yang lain menerima already_checked_in.
+    const claimRes = await claimAll(ticket.id, auth.admin.id);
+    const refreshed = await getTicketById(ticket.id);
+    if (refreshed) {
+      ticket = refreshed;
+    }
+    if (claimRes.ok && claimRes.changed) {
       status = "valid";
       autoConfirmed = true;
+    } else {
+      status = "already_checked_in";
+      autoConfirmed = false;
     }
   }
 

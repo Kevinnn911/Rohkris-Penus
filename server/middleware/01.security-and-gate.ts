@@ -10,8 +10,8 @@ import {
 } from "h3";
 
 import {
+  BASELINE_CSP_HEADER,
   SECURITY_HEADERS,
-  getPublicOrigin,
   isNoStorePath,
   shouldBlockAdminPageRequest,
 } from "~~/server/utils/auth/csrf";
@@ -22,6 +22,8 @@ export default defineEventHandler(async (event) => {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     setResponseHeader(event, name, value);
   }
+  // Baseline CSP non-breaking (melindungi dari framing, base-uri hijacking, dan object plugin).
+  setResponseHeader(event, "Content-Security-Policy", BASELINE_CSP_HEADER);
   removeResponseHeader(event, "x-powered-by");
 
   const url = getRequestURL(event);
@@ -36,6 +38,10 @@ export default defineEventHandler(async (event) => {
     setResponseHeader(event, "Cache-Control", "private, no-store, max-age=0");
   }
 
+  if (lowerPathname === "/admin/login" || lowerPathname.startsWith("/admin/gate/")) {
+    setResponseHeader(event, "Referrer-Policy", "no-referrer");
+  }
+
   const isAdminPath =
     (lowerPathname === "/admin" || lowerPathname.startsWith("/admin/")) &&
     lowerPathname !== "/admin/gate" &&
@@ -47,10 +53,11 @@ export default defineEventHandler(async (event) => {
 
   const keyParam = url.searchParams.get("key")?.trim() ?? "";
   if (keyParam) {
-    const origin = getPublicOrigin(event);
+    setResponseHeader(event, "Referrer-Policy", "no-referrer");
+    // Gunakan path relatif agar kebal terhadap Host / X-Forwarded-Host header poisoning.
     return sendRedirect(
       event,
-      `${origin}/admin/gate/${encodeURIComponent(keyParam)}`,
+      `/admin/gate/${encodeURIComponent(keyParam)}`,
       302,
     );
   }

@@ -14,6 +14,8 @@ import {
 type PublicHomeResponse = {
   configured: boolean;
   failed: boolean;
+  nowIso?: string;
+  aboutPlainExcerpt?: string | null;
   featured: EventWithForm[];
   upcoming: EventWithForm[];
   media: MediaItemRow[];
@@ -32,13 +34,15 @@ const STATUS_PILIHAN = [
 const SELECT_KELAS =
   "min-h-11 w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-6 text-md text-navy-700 transition-colors duration-150 hover:text-navy-950";
 
-const { data } = await useAsyncData<PublicHomeResponse>(
+const { data, error, refresh } = await useAsyncData<PublicHomeResponse>(
   "public-home",
   () => $fetch<PublicHomeResponse>("/api/public/home"),
   {
     default: () => ({
       configured: true,
       failed: false,
+      nowIso: undefined,
+      aboutPlainExcerpt: null,
       featured: [],
       upcoming: [],
       media: [],
@@ -50,14 +54,32 @@ const { data } = await useAsyncData<PublicHomeResponse>(
 );
 
 const configured = computed(() => data.value?.configured ?? true);
-const gagalMemuat = computed(() => data.value?.failed ?? false);
+const gagalMemuat = computed(() => Boolean(error.value) || (data.value?.failed ?? false));
+const nowIso = computed(() => data.value?.nowIso);
 const featured = computed(() => data.value?.featured ?? []);
 const upcoming = computed(() => data.value?.upcoming ?? []);
 const media = computed(() => data.value?.media ?? []);
 const news = computed(() => data.value?.news ?? []);
 const announcements = computed(() => data.value?.announcements ?? []);
 const settings = computed(() => data.value?.settings ?? {});
+const aboutRingkas = computed(
+  () =>
+    data.value?.aboutPlainExcerpt ||
+    "Rohani Kristen SMK PLUS PELITA NUSANTARA adalah wadah persekutuan siswa Kristen untuk bertumbuh dalam iman, melayani sesama, dan membangun komunitas yang hangat.",
+);
 const terdekat = computed(() => upcoming.value[0] ?? featured.value[0]);
+
+function kelasBentoBeranda(index: number, total: number): string {
+  if (total === 1) return "col-span-2 sm:col-span-4";
+  if (total === 2) return "sm:col-span-2";
+  if (total === 3) return index === 0 ? "col-span-2 row-span-2" : "sm:col-span-2";
+  if (total === 4) return index === 0 ? "col-span-2 row-span-2" : index === 3 ? "col-span-2" : "";
+  if (total === 5) return index === 0 ? "col-span-2 row-span-2" : "";
+  if (index === 0) return "col-span-2 row-span-2";
+  if (index === 3 || index === 4) return "sm:col-span-2";
+  if (index === 5) return "col-span-2";
+  return "";
+}
 
 const selectedKategori = ref("semua");
 const selectedStatus = ref("semua");
@@ -209,7 +231,7 @@ async function submitPencarian() {
         <div class="px-2 pb-2 pt-1 md:p-0 md:pl-4">
           <button
             type="submit"
-            class="pressable flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-navy-950 font-medium text-white shadow-button hover:bg-navy-800 md:size-[4.5rem] md:min-h-0"
+            class="pressable flex min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-navy-950 font-medium text-white shadow-button hover:bg-navy-800 md:size-[4.5rem] md:min-h-0"
           >
             <UiIcon name="search" class="size-6" />
             <span class="md:sr-only">Cari kegiatan</span>
@@ -259,7 +281,13 @@ async function submitPencarian() {
         </template>
       </SiteKategoriFleksibel>
 
-      <UiErrorState v-if="gagalMemuat" />
+      <UiErrorState v-if="gagalMemuat">
+        <template #action>
+          <UiButton variant="secondary" @click="refresh()">
+            Coba lagi
+          </UiButton>
+        </template>
+      </UiErrorState>
 
       <!-- Kegiatan unggulan -->
       <section v-if="featured.length > 0" aria-labelledby="judul-unggulan">
@@ -269,14 +297,19 @@ async function submitPencarian() {
           description="Yang sedang menjadi sorotan Rohkris"
         />
         <div class="mt-9 grid gap-5 sm:grid-cols-2">
-          <div v-for="event in featured" :key="event.id" class="relative">
-            <SiteEventCard :event="event" />
+          <div
+            v-for="(event, idx) in featured"
+            :key="event.id"
+            class="relative animate-fade-up"
+            :style="{ animationDelay: `${Math.min(idx, 6) * 45}ms` }"
+          >
+            <SiteEventCard :event="event" :now-iso="nowIso" />
           </div>
         </div>
       </section>
 
       <!-- Kegiatan mendatang -->
-      <section aria-labelledby="judul-mendatang">
+      <section v-if="!gagalMemuat || upcoming.length > 0" aria-labelledby="judul-mendatang">
         <SiteSectionHeading
           id="judul-mendatang"
           title="Kegiatan Mendatang"
@@ -299,7 +332,7 @@ async function submitPencarian() {
               </UiButtonLink>
             </template>
           </UiEmptyState>
-          <SiteEventCardGrid v-else :events="upcoming" />
+          <SiteEventCardGrid v-else :events="upcoming" :now-iso="nowIso" />
         </div>
       </section>
     </div>
@@ -319,11 +352,8 @@ async function submitPencarian() {
             >
               Satu keluarga yang bertumbuh dan melayani bersama.
             </h2>
-            <p class="mt-5 max-w-2xl leading-relaxed text-white/70">
-              {{
-                settings.about_body ??
-                  "Rohani Kristen SMK PLUS PELITA NUSANTARA adalah wadah persekutuan siswa Kristen untuk bertumbuh dalam iman, melayani sesama, dan membangun komunitas yang hangat."
-              }}
+            <p class="mt-5 max-w-2xl line-clamp-4 leading-relaxed text-white/75">
+              {{ aboutRingkas }}
             </p>
           </div>
           <div class="flex flex-wrap gap-3 lg:col-span-4 lg:justify-end">
@@ -360,17 +390,32 @@ async function submitPencarian() {
             :class="
               cn(
                 'relative overflow-hidden rounded-card bg-navy-100',
-                index === 0 ? 'col-span-2 row-span-2' : index === 3 ? 'sm:col-span-2' : '',
+                kelasBentoBeranda(index, media.length),
               )
             "
           >
             <img
+              v-if="item.media_type === 'image'"
               :src="item.media_url"
               :alt="item.alt_text"
               loading="lazy"
               decoding="async"
               class="size-full object-cover"
             >
+            <a
+              v-else
+              :href="item.media_url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="flex size-full flex-col justify-between bg-white p-4 text-left ring-1 ring-inset ring-navy-200/80 transition-colors hover:bg-navy-50"
+            >
+              <span class="inline-flex size-9 items-center justify-center rounded-2xl bg-navy-100 text-navy-950">
+                <UiIcon :name="item.media_type === 'video' ? 'youtube' : 'file'" class="size-4" />
+              </span>
+              <span class="line-clamp-2 text-sm font-semibold text-navy-950">
+                {{ item.title ?? item.alt_text }}
+              </span>
+            </a>
           </li>
         </ul>
       </section>
@@ -388,9 +433,10 @@ async function submitPencarian() {
         </SiteSectionHeading>
         <ul class="mt-9 grid gap-5 md:grid-cols-3">
           <li
-            v-for="post in news"
+            v-for="(post, idx) in news"
             :key="post.id"
-            class="card-interactive group relative flex flex-col rounded-card border border-navy-200/80 bg-white p-2.5"
+            class="card-interactive group relative flex animate-fade-up flex-col rounded-card border border-navy-200/80 bg-white p-2.5"
+            :style="{ animationDelay: `${Math.min(idx, 6) * 45}ms` }"
           >
             <div
               v-if="post.cover_image_url"

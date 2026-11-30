@@ -25,12 +25,13 @@ export default defineEventHandler(async (event) => {
 
   try {
     const publishedAt = await resolvePublishedAt("events", id, status, nowDb());
-    await execute("UPDATE events SET status = ?, updated_by = ?, published_at = ? WHERE id = ?", [
-      status,
-      auth.admin.id,
-      publishedAt,
-      id,
-    ]);
+    const affected = await execute(
+      "UPDATE events SET status = ?, updated_by = ?, published_at = ? WHERE id = ?",
+      [status, auth.admin.id, publishedAt, id],
+    );
+    if (affected === 0) {
+      return gagal("Kegiatan tidak ditemukan.");
+    }
   } catch (error) {
     return gagal(pesanErrorDatabase(error));
   }

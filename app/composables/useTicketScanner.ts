@@ -1,6 +1,6 @@
 // File: app/composables/useTicketScanner.ts
 
-import { onUnmounted, ref, watch, type Ref } from "vue";
+import { nextTick, onUnmounted, ref, watch, type Ref } from "vue";
 
 import {
   createSafeBarcodeDetector,
@@ -50,6 +50,7 @@ export function useTicketScanner(options: {
   onDetected: (rawText: string) => void;
 }) {
   const kameraAktif = ref(false);
+  const memulaiKamera = ref(false);
   const facingMode = ref<"environment" | "user">("environment");
   const daftarKamera = ref<CameraDeviceOption[]>([]);
   const selectedDeviceId = ref("");
@@ -62,6 +63,36 @@ export function useTicketScanner(options: {
   let audioCtx: AudioContext | null = null;
   let rafId: number | null = null;
   let stopLoopFn: (() => void) | null = null;
+  let isUnmounted = false;
+  let startRequestSeq = 0;
+
+  /**
+   * Membuka kunci Web Audio API secara sinkron di dalam event klik pengguna
+   * agar nada chime/buzzer berbunyi di iOS Safari.
+   */
+  function unlockAudio(): void {
+    if (!import.meta.client) return;
+    try {
+      const AudioCtor =
+        window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
+      if (!AudioCtor) return;
+      if (!audioCtx || audioCtx.state === "closed") {
+        audioCtx = new AudioCtor();
+      }
+      if (audioCtx.state === "suspended") {
+        void audioCtx.resume().catch(() => undefined);
+      }
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.01);
+    } catch {
+      // Abaikan bila peramban menolak inisialisasi audio
+    }
+  }
 
   function playAudioTone(type: ScannerAudioTone): void {
     if (!import.meta.client) return;
@@ -148,10 +179,12 @@ export function useTicketScanner(options: {
   }): Promise<void> {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       galatKamera.value =
-        "Peramban ini tidak menyediakan akses kamera (pastikan halaman dibuka melalui HTTPS atau localhost).";
+        "Peramban ini tidak menyediakan akses kamera (pastikan halaman dibuka melalui HTTPS di Safari/Chrome, bukan browser WhatsApp).";
       return;
     }
 
+    const reqId = ++startRequestSeq;
+    memulaiKamera.value = true;
     galatKamera.value = null;
     hentikanStream();
 
@@ -179,31 +212,56 @@ export function useTicketScanner(options: {
     let stream: MediaStream | null = null;
     try {
       stream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
-    } catch {
+    } catch (primaryErr) {
+      const errName = (primaryErr as { name?: string })?.name ?? "";
+      if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+        kameraAktif.value = false;
+        memulaiKamera.value = false;
+        galatKamera.value =
+          "Izin kamera ditolak. Izinkan akses kamera pada pengaturan peramban, atau buka tautan ini di Safari/Chrome bila sedang membuka dari WhatsApp.";
+        return;
+      }
       try {
         // Fallback universal untuk webcam laptop yang menolak resolusi/facingMode spesifik
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      } catch {
+      } catch (fallbackErr) {
+        const fbName = (fallbackErr as { name?: string })?.name ?? "";
         kameraAktif.value = false;
+        memulaiKamera.value = false;
         galatKamera.value =
-          "Tidak dapat mengakses kamera. Pastikan izin kamera diizinkan pada peramban dan tidak sedang dipakai aplikasi lain.";
+          fbName === "NotReadableError"
+            ? "Kamera sedang dipakai aplikasi lain. Tutup aplikasi kamera lain lalu coba lagi."
+            : "Tidak dapat mengakses kamera. Pastikan izin kamera aktif dan halaman dibuka melalui HTTPS.";
         return;
       }
+    }
+
+    // Cegah kebocoran MediaStream bila komponen sudah unmount atau ada permintaan kamera lebih baru.
+    if (isUnmounted || reqId !== startRequestSeq) {
+      stream.getTracks().forEach((t) => t.stop());
+      memulaiKamera.value = false;
+      return;
     }
 
     activeStream = stream;
     tryEnableContinuousFocus(stream);
 
-    if (videoRef.value) {
+    // Aktifkan tampilan <video> sebelum memanggil .play() agar iOS Safari tidak macet hitam.
+    kameraAktif.value = true;
+    await nextTick();
+    if (videoRef.value && !isUnmounted && reqId === startRequestSeq) {
       videoRef.value.srcObject = stream;
       await videoRef.value.play().catch(() => undefined);
     }
-    kameraAktif.value = true;
+    memulaiKamera.value = false;
     await muatDaftarKamera(stream);
   }
 
   async function toggleKamera(): Promise<void> {
+    unlockAudio();
+    if (memulaiKamera.value) return;
     if (kameraAktif.value) {
+      startRequestSeq += 1;
       hentikanStream();
       kameraAktif.value = false;
       return;
@@ -261,12 +319,14 @@ export function useTicketScanner(options: {
         const videoEl = videoRef.value;
         const canvasEl = scratchCanvas;
 
+        const scanIntervalMs = nativeDetector ? 120 : 260;
+
         if (
           !inFlight &&
           videoEl &&
           canvasEl &&
           videoEl.readyState >= 2 &&
-          timestamp - lastScanTime >= 95
+          timestamp - lastScanTime >= scanIntervalMs
         ) {
           inFlight = true;
           lastScanTime = timestamp;
@@ -309,6 +369,8 @@ export function useTicketScanner(options: {
   );
 
   onUnmounted(() => {
+    isUnmounted = true;
+    startRequestSeq += 1;
     stopLoopFn?.();
     stopLoopFn = null;
     hentikanStream();
@@ -320,12 +382,14 @@ export function useTicketScanner(options: {
 
   return {
     kameraAktif,
+    memulaiKamera,
     facingMode,
     daftarKamera,
     selectedDeviceId,
     galatKamera,
     memprosesGambar,
     videoRef,
+    unlockAudio,
     playAudioTone,
     toggleKamera,
     gantiKamera,

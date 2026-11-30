@@ -29,8 +29,13 @@ export default defineEventHandler(async (event) => {
     return gagal("Pilih berkas gambar terlebih dahulu.");
   }
 
-  const cek = validateUploadFile({ type: file.type, size: file.size });
-  if (!cek.ok) return gagal(cek.message);
+  if (file.size > UPLOAD_LIMITS.maxBytes) {
+    return gagal("Ukuran berkas maksimal 5 MB.");
+  }
+  if (file.type) {
+    const cek = validateUploadFile({ type: file.type, size: file.size });
+    if (!cek.ok) return gagal(cek.message);
+  }
 
   const isi = Buffer.from(await file.arrayBuffer());
   const jenis = detectImageType(isi);

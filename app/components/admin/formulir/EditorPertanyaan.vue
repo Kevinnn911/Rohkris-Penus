@@ -240,6 +240,17 @@ function toggleFileKind(kind: FileKind, checked: boolean): void {
     : props.item.accept.filter((x) => x !== kind);
   emit("change", { ...props.item, accept: nextAccept });
 }
+function handleRemoveClick(): void {
+  if (
+    props.typeLocked &&
+    !window.confirm(
+      "Pertanyaan ini sudah memiliki respons peserta. Hapus dari formulir aktif? Jawaban lama tetap tersimpan pada riwayat respons.",
+    )
+  ) {
+    return;
+  }
+  emit("remove");
+}
 </script>
 
 <template>
@@ -283,7 +294,7 @@ function toggleFileKind(kind: FileKind, checked: boolean): void {
         <button
           type="button"
           :class="cn(kelasTombolIkonBuilder, 'hover:bg-danger-50 hover:text-danger-700')"
-          @click="emit('remove')"
+          @click="handleRemoveClick"
         >
           <UiIcon name="trash" class="size-4" />
           <span class="sr-only">Hapus</span>

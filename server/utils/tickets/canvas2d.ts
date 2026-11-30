@@ -1,7 +1,9 @@
 // File: server/utils/tickets/canvas2d.ts
 
+import { lookup } from "node:dns/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
+import { isIP } from "node:net";
 import path from "node:path";
 
 import jpeg from "jpeg-js";
@@ -298,9 +300,124 @@ function extractLocalUploadRelativeSegments(rawUrl: string): string[] | null {
   return segments;
 }
 
+const POSTER_CACHE_MAX = 16;
+const POSTER_CACHE_TTL_MS = 5 * 60 * 1000;
+const posterImageCache = new Map<string, { img: DecodedRgbaImage; expiresAt: number }>();
+
+function readCachedPoster(cacheKey: string): DecodedRgbaImage | null {
+  const entry = posterImageCache.get(cacheKey);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    posterImageCache.delete(cacheKey);
+    return null;
+  }
+  return entry.img;
+}
+
+function writeCachedPoster(cacheKey: string, img: DecodedRgbaImage): void {
+  if (posterImageCache.size >= POSTER_CACHE_MAX && !posterImageCache.has(cacheKey)) {
+    const oldest = posterImageCache.keys().next().value;
+    if (oldest) posterImageCache.delete(oldest);
+  }
+  posterImageCache.set(cacheKey, { img, expiresAt: Date.now() + POSTER_CACHE_TTL_MS });
+}
+
+/** True bila alamat IP (IPv4 / IPv6 / IPv4-mapped IPv6) bersifat lokal, privat, atau metadata cloud. */
+export function isPrivateOrReservedIp(rawAddress: string): boolean {
+  let addr = rawAddress.trim().toLowerCase();
+  if (addr.startsWith("[") && addr.endsWith("]")) {
+    addr = addr.slice(1, -1);
+  }
+  const zoneIdx = addr.indexOf("%");
+  if (zoneIdx >= 0) {
+    addr = addr.slice(0, zoneIdx);
+  }
+  if (addr.startsWith("::ffff:")) {
+    addr = addr.slice(7);
+  }
+
+  const version = isIP(addr);
+  if (version === 4) {
+    const parts = addr.split(".").map((n) => Number(n));
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b] = parts as [number, number, number, number];
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local & cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+
+  if (version === 6) {
+    if (addr === "::" || addr === "::1") return true;
+    // ULA fc00::/7 dan link-local fe80::/10 dan multicast ff00::/8
+    if (/^(?:fc|fd|fe[89ab]|ff)/i.test(addr)) return true;
+    return false;
+  }
+
+  return true;
+}
+
+async function isExternalHostSafe(hostname: string): Promise<boolean> {
+  const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!clean || clean === "localhost" || clean.endsWith(".localhost") || clean.endsWith(".local")) {
+    return false;
+  }
+  if (isIP(clean) !== 0) {
+    return !isPrivateOrReservedIp(clean);
+  }
+  try {
+    const resolved = await lookup(clean, { all: true });
+    if (resolved.length === 0) return false;
+    return resolved.every((entry) => !isPrivateOrReservedIp(entry.address));
+  } catch {
+    return false;
+  }
+}
+
+async function readResponseWithLimit(res: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const contentLen = Number(res.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLen) && contentLen > maxBytes) return null;
+  if (!res.body) {
+    const arrBuf = await res.arrayBuffer();
+    if (arrBuf.byteLength > maxBytes) return null;
+    return new Uint8Array(arrBuf);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          return null;
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 /**
  * Memuat gambar poster dari buffer langsung, direktori UPLOAD_DIR lokal (/uploads/...),
- * atau URL eksternal HTTPS dengan batas aman.
+ * atau URL eksternal HTTPS dengan proteksi SSRF penuh, batas byte stream, & cache LRU.
  */
 export async function loadPosterImage(
   bannerUrl?: string | null,
@@ -321,37 +438,41 @@ export async function loadPosterImage(
       if (!target.startsWith(root + path.sep)) return null;
       const info = await stat(target);
       if (!info.isFile() || info.size > MAX_POSTER_BYTES) return null;
+      const cacheKey = `file:${target}:${info.mtimeMs}:${info.size}`;
+      const cached = readCachedPoster(cacheKey);
+      if (cached) return cached;
       const fileBuf = await readFile(target);
-      return decodeImageBytesToRgba(fileBuf);
+      const decoded = await decodeImageBytesToRgba(fileBuf);
+      if (decoded) writeCachedPoster(cacheKey, decoded);
+      return decoded;
     } catch {
       return null;
     }
   }
 
   if (cleanUrl.startsWith("https://")) {
+    const cacheKey = `url:${cleanUrl}`;
+    const cached = readCachedPoster(cacheKey);
+    if (cached) return cached;
     try {
       const parsed = new URL(cleanUrl);
-      const host = parsed.hostname.toLowerCase();
-      if (
-        host === "localhost" ||
-        host === "127.0.0.1" ||
-        host === "::1" ||
-        host.startsWith("10.") ||
-        host.startsWith("192.168.") ||
-        /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-      ) {
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+        return null;
+      }
+      if (!(await isExternalHostSafe(parsed.hostname))) {
         return null;
       }
       const res = await fetch(cleanUrl, {
         signal: AbortSignal.timeout(4500),
+        redirect: "error",
         headers: { Accept: "image/*" },
       });
       if (!res.ok) return null;
-      const contentLen = Number(res.headers.get("content-length") ?? "0");
-      if (contentLen > MAX_POSTER_BYTES) return null;
-      const arrBuf = await res.arrayBuffer();
-      if (arrBuf.byteLength > MAX_POSTER_BYTES) return null;
-      return decodeImageBytesToRgba(new Uint8Array(arrBuf));
+      const bytes = await readResponseWithLimit(res, MAX_POSTER_BYTES);
+      if (!bytes) return null;
+      const decoded = await decodeImageBytesToRgba(bytes);
+      if (decoded) writeCachedPoster(cacheKey, decoded);
+      return decoded;
     } catch {
       return null;
     }
@@ -1141,6 +1262,28 @@ export class SoftwareCanvas2D {
     }
   }
 
+  private sanitizeTextForFont(text: string, font: ReturnType<typeof getTicketFont>): string {
+    if (!text) return "";
+    const normalized = text
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "");
+    let out = "";
+    for (const ch of Array.from(normalized)) {
+      const code = ch.codePointAt(0) ?? 0;
+      if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+        continue;
+      }
+      if (ch === " ") {
+        out += " ";
+        continue;
+      }
+      if (font.charToGlyphIndex(ch) > 0) {
+        out += ch;
+      }
+    }
+    return out.replace(/\s{2,}/g, " ").trim();
+  }
+
   measureTextWidth(
     text: string,
     weight: TicketFontWeight,
@@ -1149,7 +1292,9 @@ export class SoftwareCanvas2D {
   ): number {
     if (!text) return 0;
     const font = getTicketFont(weight);
-    return font.getAdvanceWidth(text, fontSize, {
+    const clean = this.sanitizeTextForFont(text, font);
+    if (!clean) return 0;
+    return font.getAdvanceWidth(clean, fontSize, {
       kerning: true,
       letterSpacing: letterSpacingEm,
     });
@@ -1162,17 +1307,20 @@ export class SoftwareCanvas2D {
     fontSize: number,
     letterSpacingEm = 0,
   ): string {
-    if (this.measureTextWidth(text, weight, fontSize, letterSpacingEm) <= maxWidth) {
-      return text;
+    const font = getTicketFont(weight);
+    const clean = this.sanitizeTextForFont(text, font);
+    if (!clean) return "";
+    if (this.measureTextWidth(clean, weight, fontSize, letterSpacingEm) <= maxWidth) {
+      return clean;
     }
-    let clipped = text;
+    const chars = Array.from(clean);
     while (
-      clipped.length > 0 &&
-      this.measureTextWidth(`${clipped}...`, weight, fontSize, letterSpacingEm) > maxWidth
+      chars.length > 0 &&
+      this.measureTextWidth(`${chars.join("")}...`, weight, fontSize, letterSpacingEm) > maxWidth
     ) {
-      clipped = clipped.slice(0, -1);
+      chars.pop();
     }
-    return `${clipped}...`;
+    return chars.length > 0 ? `${chars.join("")}...` : "...";
   }
 
   wrapLines(
@@ -1183,7 +1331,9 @@ export class SoftwareCanvas2D {
     fontSize: number,
     letterSpacingEm = 0,
   ): string[] {
-    const words = text.split(/\s+/).filter(Boolean);
+    const font = getTicketFont(weight);
+    const clean = this.sanitizeTextForFont(text, font);
+    const words = clean.split(/\s+/).filter(Boolean);
     const lines: string[] = [];
     let current = "";
 
@@ -1200,18 +1350,13 @@ export class SoftwareCanvas2D {
       }
     }
     if (current) lines.push(current);
-    if (lines.length <= maxLines) return lines;
-
-    return [
-      ...lines.slice(0, maxLines - 1),
-      this.fitText(
-        lines.slice(maxLines - 1).join(" "),
-        maxWidth,
-        weight,
-        fontSize,
-        letterSpacingEm,
-      ),
-    ];
+    const capped =
+      lines.length <= maxLines
+        ? lines
+        : [...lines.slice(0, maxLines - 1), lines.slice(maxLines - 1).join(" ")];
+    return capped.map((line) =>
+      this.fitText(line, maxWidth, weight, fontSize, letterSpacingEm),
+    );
   }
 
   /**
@@ -1271,8 +1416,10 @@ export class SoftwareCanvas2D {
   ): void {
     if (!text) return;
     const font = getTicketFont(options.weight);
+    const cleanText = this.sanitizeTextForFont(text, font);
+    if (!cleanText) return;
     const letterSpacing = options.letterSpacingEm ?? 0;
-    const width = font.getAdvanceWidth(text, options.fontSize, {
+    const width = font.getAdvanceWidth(cleanText, options.fontSize, {
       kerning: true,
       letterSpacing,
     });
@@ -1291,7 +1438,7 @@ export class SoftwareCanvas2D {
       baselineY = y + options.fontSize * (isSerif ? 0.33 : 0.35);
     }
 
-    const glyphPath = font.getPath(text, drawX, baselineY, options.fontSize, {
+    const glyphPath = font.getPath(cleanText, drawX, baselineY, options.fontSize, {
       kerning: true,
       letterSpacing,
     });

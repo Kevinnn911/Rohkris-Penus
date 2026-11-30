@@ -107,6 +107,7 @@ export type PublicTicketResponse = {
     contactInfo: string | null;
     bannerUrl: string | null;
     ticketDesign: TicketDesignId | string;
+    status?: "draft" | "published" | "archived" | "cancelled";
   };
   tickets: PublicTicketPayload[];
 };

@@ -14,7 +14,7 @@ import { formatRentangKegiatan, formatTanggal } from "#shared/utils/date";
 import { getFormByEventId, readDefinition } from "~~/server/utils/data/forms";
 import { queryOne } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
-import { getAdminSecretKey, isDatabaseConfigured } from "~~/server/utils/env";
+import { getTicketSigningSecret, isDatabaseConfigured } from "~~/server/utils/env";
 import { getTicketByCode, getTicketsByResponseId } from "~~/server/utils/tickets/data";
 import { generateQrDataUrl } from "~~/server/utils/tickets/qr";
 import {
@@ -42,7 +42,7 @@ export default defineEventHandler(async (event) => {
   const queryParams = getQuery(event);
   const sig = typeof queryParams.sig === "string" ? queryParams.sig : "";
 
-  if (!getAdminSecretKey() || !verifyTicketSignature(code, sig) || !isDatabaseConfigured()) {
+  if (!getTicketSigningSecret() || !verifyTicketSignature(code, sig) || !isDatabaseConfigured()) {
     throw createError({ statusCode: 404, statusMessage: "Tiket tidak ditemukan" });
   }
 
@@ -106,6 +106,7 @@ export default defineEventHandler(async (event) => {
       contactInfo: eventRow.contact_info,
       bannerUrl: eventRow.cover_image_url,
       ticketDesign: eventRow.ticket_design ?? "classic",
+      status: eventRow.status,
     },
     tickets: tickets.map((t, index) => ({
       id: t.id,

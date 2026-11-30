@@ -201,7 +201,25 @@ export async function getActiveAnnouncements(): Promise<AnnouncementRow[]> {
   );
 }
 
-/** Pengaturan situs sebagai objek key -> value. */
+const PUBLIC_SITE_SETTING_KEYS = new Set<string>([
+  "site_name",
+  "site_tagline",
+  "site_description",
+  "contact_email",
+  "contact_phone",
+  "school_info",
+  "instagram_url",
+  "youtube_url",
+  "tiktok_url",
+  "whatsapp_url",
+  "footer_note",
+  "about_vision",
+  "about_mission",
+  "about_values",
+  "about_body",
+]);
+
+/** Pengaturan situs publik sebagai objek key -> value (hanya key publik yang diizinkan). */
 export async function getSiteSettings(): Promise<SiteSettings> {
   const rows = await daftarSaja<{ key: string; value: string | null }>(
     "SELECT `key`, value FROM site_settings",
@@ -209,7 +227,9 @@ export async function getSiteSettings(): Promise<SiteSettings> {
 
   const settings: SiteSettings = {};
   for (const row of rows) {
-    if (row.value) settings[row.key] = row.value;
+    if (row.value && PUBLIC_SITE_SETTING_KEYS.has(row.key)) {
+      settings[row.key] = row.value;
+    }
   }
   return settings;
 }

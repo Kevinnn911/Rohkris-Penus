@@ -6,17 +6,20 @@ import type { EventWithForm } from "#shared/types/db";
 
 const props = defineProps<{
   event: EventWithForm;
+  nowIso?: string;
 }>();
 
 const waktu = computed(() => formatRentangKegiatan(props.event.start_at, props.event.end_at));
 const statusPendaftaran = computed(() =>
-  getRegistrationLabel(getRegistrationState(props.event)),
+  getRegistrationLabel(
+    getRegistrationState(props.event, props.nowIso ? new Date(props.nowIso) : undefined),
+  ),
 );
 const kategoriIcon = computed(() => getCategoryInfo(props.event.category).icon);
 </script>
 
 <template>
-  <article class="card-interactive group flex h-full flex-col rounded-card border border-navy-200/80 bg-white p-2.5">
+  <article class="card-interactive group relative flex h-full flex-col rounded-card border border-navy-200/80 bg-white p-2.5">
     <div class="relative aspect-[4/3] overflow-hidden rounded-inner bg-navy-100">
       <img
         v-if="props.event.cover_image_url"
@@ -53,12 +56,12 @@ const kategoriIcon = computed(() => getCategoryInfo(props.event.category).icon);
         <div class="flex items-start gap-2">
           <dt class="sr-only">Waktu</dt>
           <UiIcon name="calendar" class="mt-0.5 size-4 shrink-0" />
-          <dd>{{ waktu ?? "Tanggal akan diumumkan" }}</dd>
+          <dd class="min-w-0 [overflow-wrap:anywhere]">{{ waktu ?? "Tanggal akan diumumkan" }}</dd>
         </div>
         <div v-if="props.event.location" class="flex items-start gap-2">
           <dt class="sr-only">Lokasi</dt>
           <UiIcon name="map-pin" class="mt-0.5 size-4 shrink-0" />
-          <dd>{{ props.event.location }}</dd>
+          <dd class="min-w-0 [overflow-wrap:anywhere]">{{ props.event.location }}</dd>
         </div>
       </dl>
 

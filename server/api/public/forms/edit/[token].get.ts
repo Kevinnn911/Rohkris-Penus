@@ -82,9 +82,12 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  const dbTickets = await getTicketsByResponseId(ditemukan.response.id).catch(() => []);
+  const canEdit = Boolean(bolehUbah && tokenForm);
+  const dbTickets = canEdit
+    ? await getTicketsByResponseId(ditemukan.response.id).catch(() => [])
+    : [];
   const tickets =
-    dbTickets.length > 0
+    canEdit && dbTickets.length > 0
       ? await buildTicketPayloadsFromDb(
           dbTickets,
           eventRow,
@@ -93,8 +96,6 @@ export default defineEventHandler(async (event) => {
           ditemukan.response.respondent_email,
         ).catch(() => [])
       : [];
-
-  const canEdit = Boolean(bolehUbah && tokenForm);
 
   return {
     event: eventRow,

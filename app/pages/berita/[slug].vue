@@ -3,6 +3,7 @@
 import { computed } from "vue";
 
 import type { EventRow, NewsPostRow } from "#shared/types/db";
+import { toAbsoluteUrl } from "#shared/utils/url";
 
 definePageMeta({
   key: (route) => route.fullPath,
@@ -37,9 +38,14 @@ const { data, error } = await useAsyncData<PublicBeritaDetailResponse>(
 );
 
 if (error.value || !data.value) {
+  const errObj = error.value as { statusCode?: number; status?: number } | null;
+  const errCode = errObj?.statusCode ?? errObj?.status ?? 404;
   throw createError({
-    statusCode: 404,
-    statusMessage: "Berita tidak ditemukan",
+    statusCode: errCode === 404 ? 404 : 503,
+    statusMessage:
+      errCode === 404
+        ? "Berita tidak ditemukan"
+        : "Gagal memuat berita. Silakan coba lagi.",
     fatal: true,
   });
 }
@@ -52,6 +58,7 @@ useHead(() => {
   const item = post.value;
   const desc = detail.value.plainDescription;
   const canonicalUrl = `${siteUrl}/berita/${encodeURIComponent(item.slug)}`;
+  const absoluteCover = toAbsoluteUrl(siteUrl, item.cover_image_url);
   const metaTags = [
     { key: "description", name: "description", content: desc },
     { key: "og:title", property: "og:title", content: item.title },
@@ -63,8 +70,11 @@ useHead(() => {
     ...(item.published_at
       ? [{ key: "article:published_time", property: "article:published_time", content: item.published_at }]
       : []),
-    ...(item.cover_image_url
-      ? [{ key: "og:image", property: "og:image", content: item.cover_image_url }]
+    ...(absoluteCover
+      ? [
+          { key: "og:image", property: "og:image", content: absoluteCover },
+          { key: "twitter:image", name: "twitter:image", content: absoluteCover },
+        ]
       : []),
   ];
 

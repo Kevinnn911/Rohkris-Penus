@@ -14,33 +14,37 @@ const configuredSiteUrl =
 const siteUrl = (configuredSiteUrl || requestUrl.origin).replace(/\/+$/, "");
 
 useHead({
-  title: "Tentang Rohkris SMK Penus",
+  title: "Tentang",
   meta: [
     { key: "description", name: "description", content: PAGE_DESCRIPTION },
     {
       key: "og:title",
       property: "og:title",
-      content: "Tentang Rohkris SMK Penus \u2014 Rohkris SMK Penus",
+      content: "Tentang \u2014 Rohkris SMK Penus",
     },
     { key: "og:description", property: "og:description", content: PAGE_DESCRIPTION },
     { key: "og:url", property: "og:url", content: `${siteUrl}/tentang` },
     {
       key: "twitter:title",
       name: "twitter:title",
-      content: "Tentang Rohkris SMK Penus \u2014 Rohkris SMK Penus",
+      content: "Tentang \u2014 Rohkris SMK Penus",
     },
     { key: "twitter:description", name: "twitter:description", content: PAGE_DESCRIPTION },
   ],
   link: [{ key: "canonical", rel: "canonical", href: `${siteUrl}/tentang` }],
 });
 
-const { data } = await useAsyncData<PublicBootstrapResponse>(
+const { data, error, refresh } = await useAsyncData<PublicBootstrapResponse>(
   "site-bootstrap",
   () => $fetch<PublicBootstrapResponse>("/api/public/bootstrap"),
   {
+    getCachedData: (key, nuxtApp) =>
+      nuxtApp.payload.data[key] ?? nuxtApp.static.data[key],
     default: () => ({ configured: true, settings: {}, aboutBodyHtml: "" }),
   },
 );
+
+const failed = computed(() => Boolean(error.value));
 
 const settings = computed(() => data.value?.settings ?? {});
 const isiHtml = computed(() => data.value?.aboutBodyHtml ?? "");
@@ -128,7 +132,15 @@ const adaKonten = computed(() =>
         </ul>
       </section>
 
-      <section v-if="!adaKonten" aria-labelledby="judul-profil-kosong">
+      <UiErrorState v-if="failed">
+        <template #action>
+          <UiButton variant="secondary" @click="refresh()">
+            Coba lagi
+          </UiButton>
+        </template>
+      </UiErrorState>
+
+      <section v-if="!failed && !adaKonten" aria-labelledby="judul-profil-kosong">
         <h2 id="judul-profil-kosong" class="sr-only">
           Profil Rohkris
         </h2>

@@ -1,9 +1,17 @@
 <!-- File: app/pages/admin/pengumuman/baru.vue -->
 <script setup lang="ts">
+import type { AdminActionResult } from "#shared/types/admin";
+
 definePageMeta({
   layout: "admin",
   middleware: ["admin-auth"],
 });
+
+async function handleSaved(res: AdminActionResult) {
+  if (!res.ok) return;
+  const target = res.id ? `/admin/pengumuman/${encodeURIComponent(res.id)}` : "/admin/pengumuman";
+  await navigateTo(target, { replace: true });
+}
 </script>
 
 <template>
@@ -18,6 +26,6 @@ definePageMeta({
       judul="Buat Pengumuman"
     />
 
-    <AdminFormPengumuman />
+    <AdminFormPengumuman @saved="handleSaved" />
   </div>
 </template>

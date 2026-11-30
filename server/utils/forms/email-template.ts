@@ -228,6 +228,24 @@ export function buildConfirmationEmail(input: ConfirmationEmailInput): {
       })
       .join("");
 
+    const extraGroupTickets =
+      t.groupTickets && t.groupTickets.length > totalCards
+        ? t.groupTickets.slice(totalCards)
+        : [];
+    const extraGroupHtml =
+      extraGroupTickets.length > 0
+        ? `<div style="margin:14px 0 12px;padding:12px 14px;border:1px solid #d4d4d8;border-radius:12px;background:#faf8f2;font-size:12px;color:#27272c">` +
+          `<div style="font-weight:bold;margin-bottom:6px">Tiket anggota lainnya (${extraGroupTickets.length} peserta tambahan):</div>` +
+          extraGroupTickets
+            .map(
+              (gt, idx) =>
+                `<div style="margin:4px 0">${totalCards + idx + 1}. <strong>${escapeHtml(gt.attendeeName)}</strong> (${escapeHtml(gt.ticketCode)}) - ` +
+                `<a href="${escapeHtml(gt.downloadUrl)}" target="_blank" rel="noopener noreferrer" style="color:#0d0d0f;font-weight:bold">Buka E-Tiket</a></div>`,
+            )
+            .join("") +
+          `</div>`
+        : "";
+
     const downloadButtonHtml = t.downloadUrl
       ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0 8px"><tr><td align="center">` +
         `<a href="${escapeHtml(t.downloadUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#0d0d0f;color:#f6f06a;border:2px solid #0d0d0f;border-radius:999px;padding:12px 24px;font-size:13px;font-weight:bold;text-decoration:none;letter-spacing:0.3px">` +
@@ -243,7 +261,7 @@ export function buildConfirmationEmail(input: ConfirmationEmailInput): {
       `Tunjukkan kode QR atau Barcode pada kartu E-Tiket di atas saat registrasi ulang di lokasi kegiatan.` +
       `</p>`;
 
-    tiketHtml = cardsHtml + downloadButtonHtml + instructionHtml;
+    tiketHtml = cardsHtml + extraGroupHtml + downloadButtonHtml + instructionHtml;
   }
 
   let nonTicketSummaryHtml = "";

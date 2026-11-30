@@ -39,9 +39,14 @@ const { data, error } = await useAsyncData<PublicTicketResponse>(
 );
 
 if (error.value || !data.value) {
+  const errObj = error.value as { statusCode?: number; status?: number } | null;
+  const errCode = errObj?.statusCode ?? errObj?.status ?? 404;
   throw createError({
-    statusCode: 404,
-    statusMessage: "Tiket tidak ditemukan",
+    statusCode: errCode === 404 ? 404 : 503,
+    statusMessage:
+      errCode === 404
+        ? "Tiket tidak ditemukan"
+        : "Gagal memuat E-Tiket. Silakan coba lagi beberapa saat.",
     fatal: true,
   });
 }
@@ -66,6 +71,17 @@ const tickets = computed(() => ticketBundle.value.tickets);
     />
 
     <div class="mx-auto max-w-4xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
+      <div
+        v-if="event.status === 'cancelled'"
+        role="alert"
+        class="mx-auto max-w-3xl rounded-2xl border-2 border-danger-600/30 bg-danger-50 px-5 py-4 text-sm text-danger-700"
+      >
+        <p class="font-bold">Kegiatan ini telah dibatalkan oleh panitia.</p>
+        <p class="mt-1 text-xs leading-relaxed">
+          E-Tiket ini tidak lagi berlaku untuk check-in di lokasi. Silakan hubungi panitia Rohkris untuk informasi penjadwalan ulang atau tindak lanjut.
+        </p>
+      </div>
+
       <div
         v-if="tickets.length > 1"
         class="mx-auto max-w-3xl rounded-2xl border border-navy-200 bg-ivory-50 px-5 py-3.5 text-sm text-navy-800"

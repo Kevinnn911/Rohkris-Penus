@@ -811,15 +811,19 @@ async function renderNatalTicketPng(input: RenderTicketPngInput): Promise<Buffer
     });
 
     let tagX = leftX;
+    const maxTagRightX = 568;
+    let renderedCount = 0;
     for (let i = 0; i < benefits.length; i += 1) {
       const b = benefits[i]!;
       const total = Math.max(1, b.totalQty ?? 1);
       const claimed = Math.max(0, b.claimedQty ?? 0);
       const fullyClaimed = b.status === "claimed" || claimed >= total;
-      const label = canvas.fitText(formatCouponLabel(b), 230, "semibold", 17);
+      const remainingAfter = benefits.length - i - 1;
+      const reserveOverflowW = remainingAfter > 0 ? 74 : 0;
+      const label = canvas.fitText(formatCouponLabel(b), 220, "semibold", 17);
       const tw = canvas.measureTextWidth(label, "semibold", 17);
       const boxW = tw + 32;
-      if (tagX + boxW > 582 && tagX !== leftX) break;
+      if (tagX + boxW + reserveOverflowW > maxTagRightX && tagX !== leftX) break;
 
       canvas.setFillStyle(fullyClaimed ? "#e7e2d5" : "#ffffff");
       canvas.beginPath();
@@ -846,8 +850,32 @@ async function renderNatalTicketPng(input: RenderTicketPngInput): Promise<Buffer
         canvas.stroke();
       }
 
-      tagX += boxW + 12;
+      tagX += boxW + 10;
       leftBandEndX = tagX;
+      renderedCount += 1;
+    }
+
+    const overflowBenefits = benefits.length - renderedCount;
+    if (overflowBenefits > 0) {
+      const moreLabel = `+${overflowBenefits}`;
+      const moreW = canvas.measureTextWidth(moreLabel, "bold", 16) + 26;
+      if (tagX + moreW <= maxTagRightX + 12) {
+        canvas.setFillStyle("#ede7d9");
+        canvas.beginPath();
+        canvas.roundRect(tagX, tagY, moreW, tagH, 11);
+        canvas.fill();
+        canvas.setStrokeStyle(inkSecondary);
+        canvas.setLineWidth(1.4);
+        canvas.stroke();
+        canvas.fillText(moreLabel, tagX + 13, tagCy, {
+          weight: "bold",
+          fontSize: 16,
+          color: inkPrimary,
+          align: "left",
+          baseline: "middle",
+        });
+        leftBandEndX = tagX + moreW + 10;
+      }
     }
   } else {
     canvas.fillText("STATUS REGISTRASI", leftX, facEyebrowY, {
@@ -877,8 +905,8 @@ async function renderNatalTicketPng(input: RenderTicketPngInput): Promise<Buffer
     leftBandEndX = leftX + sbW + 14;
   }
 
-  // ID TIKET eksplisit pada Panel Utama (sejajar rapi di kanan Fasilitas)
-  const idDividerX = Math.max(336, leftBandEndX + 6);
+  // ID TIKET eksplisit pada Panel Utama (sejajar rapi di kanan Fasilitas, ruang aman >= 210px)
+  const idDividerX = Math.max(336, Math.min(578, leftBandEndX + 6));
   const idColX = idDividerX + 16;
   canvas.setStrokeStyle(neutralRule);
   canvas.setLineWidth(1.2);

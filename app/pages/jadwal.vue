@@ -7,6 +7,7 @@ import type { EventWithForm } from "#shared/types/db";
 type PublicJadwalResponse = {
   configured: boolean;
   failed: boolean;
+  nowIso?: string;
   events: EventWithForm[];
 };
 
@@ -32,8 +33,21 @@ useHead({
   link: [{ key: "canonical", rel: "canonical", href: `${siteUrl}/jadwal` }],
 });
 
+function isValidDateString(value: string | null | undefined): value is string {
+  if (!value) return false;
+  return !Number.isNaN(new Date(value).getTime());
+}
+
 function bagianTanggal(value: string) {
   const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return {
+      hari: "-",
+      bulanPendek: "-",
+      hariPendek: "-",
+      bulanTahun: "Belum Dijadwalkan",
+    };
+  }
   const fmt = (options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat("id-ID", { timeZone: TIMEZONE, ...options }).format(date);
   return {
@@ -44,20 +58,21 @@ function bagianTanggal(value: string) {
   };
 }
 
-const { data } = await useAsyncData<PublicJadwalResponse>(
+const { data, error, refresh } = await useAsyncData<PublicJadwalResponse>(
   "public-jadwal",
   () => $fetch<PublicJadwalResponse>("/api/public/jadwal"),
   {
-    default: () => ({ configured: true, failed: false, events: [] }),
+    default: () => ({ configured: true, failed: false, nowIso: undefined, events: [] }),
   },
 );
 
-const failed = computed(() => data.value?.failed ?? false);
+const failed = computed(() => Boolean(error.value) || (data.value?.failed ?? false));
+const nowDate = computed(() => (data.value?.nowIso ? new Date(data.value.nowIso) : undefined));
 const agenda = computed(() =>
   (data.value?.events ?? []).filter((event) => event.status !== "cancelled"),
 );
-const denganTanggal = computed(() => agenda.value.filter((event) => event.start_at));
-const tanpaTanggal = computed(() => agenda.value.filter((event) => !event.start_at));
+const denganTanggal = computed(() => agenda.value.filter((event) => isValidDateString(event.start_at)));
+const tanpaTanggal = computed(() => agenda.value.filter((event) => !isValidDateString(event.start_at)));
 
 const perBulan = computed(() => {
   const groups: Array<{ bulan: string; items: EventWithForm[] }> = [];
@@ -85,7 +100,13 @@ const idTerdekat = computed(() => denganTanggal.value[0]?.id);
     />
 
     <div class="mx-auto max-w-4xl px-4 pb-8 pt-14 sm:px-8 sm:pt-20">
-      <UiErrorState v-if="failed" />
+      <UiErrorState v-if="failed">
+        <template #action>
+          <UiButton variant="secondary" @click="refresh()">
+            Coba lagi
+          </UiButton>
+        </template>
+      </UiErrorState>
       <UiEmptyState
         v-else-if="agenda.length === 0"
         icon="calendar"
@@ -113,7 +134,12 @@ const idTerdekat = computed(() => denganTanggal.value[0]?.id);
             </div>
 
             <ol class="relative mt-6 space-y-4">
-              <li v-for="event in grup.items" :key="event.id">
+              <li
+                v-for="(event, idx) in grup.items"
+                :key="event.id"
+                class="animate-fade-up"
+                :style="{ animationDelay: `${Math.min(idx, 8) * 40}ms` }"
+              >
                 <NuxtLink
                   :to="`/kegiatan/${event.slug}`"
                   :class="
@@ -172,8 +198,8 @@ const idTerdekat = computed(() => denganTanggal.value[0]?.id);
 
                     <div class="mt-3 flex flex-wrap items-center gap-2">
                       <UiBadge tone="gold">{{ event.category }}</UiBadge>
-                      <UiBadge :tone="getRegistrationLabel(getRegistrationState(event)).tone">
-                        {{ getRegistrationLabel(getRegistrationState(event)).text }}
+                      <UiBadge :tone="getRegistrationLabel(getRegistrationState(event, nowDate)).tone">
+                        {{ getRegistrationLabel(getRegistrationState(event, nowDate)).text }}
                       </UiBadge>
                     </div>
                   </div>
@@ -205,7 +231,12 @@ const idTerdekat = computed(() => denganTanggal.value[0]?.id);
             Kegiatan berikut sudah direncanakan, tetapi tanggalnya belum ditentukan.
           </p>
           <ul class="mt-6 grid gap-4 sm:grid-cols-2">
-            <li v-for="event in tanpaTanggal" :key="event.id">
+            <li
+              v-for="(event, idx) in tanpaTanggal"
+              :key="event.id"
+              class="animate-fade-up"
+              :style="{ animationDelay: `${Math.min(idx, 8) * 40}ms` }"
+            >
               <NuxtLink
                 :to="`/kegiatan/${event.slug}`"
                 class="card-interactive flex h-full items-start gap-4 rounded-card border border-dashed border-navy-300 bg-white/60 p-5"

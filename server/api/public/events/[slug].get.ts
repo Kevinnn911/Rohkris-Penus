@@ -42,16 +42,18 @@ export default defineEventHandler(async (event) => {
     markdownToPlainText(eventWithForm.description) ??
     `Kegiatan ${eventWithForm.title}`;
 
-  const registrationState = getRegistrationState(eventWithForm);
+  const now = new Date();
+  const registrationState = getRegistrationState(eventWithForm, now);
 
   return {
     event: eventWithForm,
+    nowIso: now.toISOString(),
     descriptionHtml,
     plainDescription,
     media,
     related,
     registrationState,
     registrationLabel: getRegistrationLabel(registrationState),
-    registrationCta: getRegistrationCta(eventWithForm),
+    registrationCta: getRegistrationCta(eventWithForm, now),
   };
 });

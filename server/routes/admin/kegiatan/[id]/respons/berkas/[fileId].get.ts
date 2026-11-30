@@ -9,7 +9,7 @@ import {
   type H3Event,
 } from "h3";
 
-import { getAdminContext } from "~~/server/utils/auth/guard";
+import { getAdminContext, hasRole } from "~~/server/utils/auth/guard";
 import { getResponseFileForEvent } from "~~/server/utils/data/forms";
 import { bacaBerkasFormulir } from "~~/server/utils/forms/storage";
 
@@ -36,7 +36,7 @@ function disposisi(nama: string): string {
 
 export default defineEventHandler(async (event) => {
   const ctx = await getAdminContext(event);
-  if (!ctx) return sendNotFound(event);
+  if (!ctx || !hasRole(ctx, "super_admin", "admin")) return sendNotFound(event);
 
   const id = getRouterParam(event, "id") ?? "";
   const fileId = getRouterParam(event, "fileId") ?? "";

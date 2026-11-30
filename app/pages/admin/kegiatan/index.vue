@@ -111,14 +111,25 @@ const events = computed(() => data.value?.events ?? []);
               <UiBadge :tone="getRegistrationLabel(getRegistrationState(event)).tone">
                 {{ getRegistrationLabel(getRegistrationState(event)).text }}
               </UiBadge>
-              <NuxtLink
+              <div
                 v-if="event.registration_mode === 'internal'"
-                :to="`/admin/kegiatan/${event.id}/respons`"
-                class="mt-1.5 block text-xs text-navy-600 underline-offset-4 hover:text-navy-950 hover:underline"
+                class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs"
               >
-                Formulir internal &middot; {{ event.form?.responseCount ?? 0 }}
-                {{ event.form?.quota ? `/${event.form.quota}` : "" }} respons
-              </NuxtLink>
+                <NuxtLink
+                  :to="`/admin/kegiatan/${event.id}/respons`"
+                  class="text-navy-600 underline-offset-4 hover:text-navy-950 hover:underline"
+                >
+                  Formulir internal &middot; {{ event.form?.responseCount ?? 0 }}
+                  {{ event.form?.quota ? `/${event.form.quota}` : "" }} peserta
+                </NuxtLink>
+                <NuxtLink
+                  :to="`/admin/kegiatan/${event.id}/scan`"
+                  class="inline-flex items-center gap-1 font-semibold text-navy-900 underline-offset-4 hover:underline"
+                >
+                  <UiIcon name="ticket" class="size-3.5" />
+                  Pindai QR
+                </NuxtLink>
+              </div>
             </td>
             <td :class="`${kelasTabel.td} min-w-[25rem]`">
               <AdminAksiEvent

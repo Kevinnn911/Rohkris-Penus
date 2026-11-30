@@ -58,6 +58,7 @@ export type UiIconName =
   | "grid"
   | "search"
   | "filter"
+  | "sliders"
   | "tag"
   | "wallet"
   | "shirt"

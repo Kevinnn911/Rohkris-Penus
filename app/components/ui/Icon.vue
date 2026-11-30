@@ -180,6 +180,12 @@ const restAttrs = computed(() => {
       <path d="m20 20-4.2-4.2" />
     </template>
     <path v-else-if="props.name === 'filter'" d="M4 6h16M7 12h10M10 18h4" />
+    <template v-else-if="props.name === 'sliders'">
+      <path d="M4 6h16M4 12h16M4 18h16" />
+      <circle cx="9" cy="6" r="2" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="12" r="2" fill="currentColor" stroke="none" />
+      <circle cx="11" cy="18" r="2" fill="currentColor" stroke="none" />
+    </template>
     <template v-else-if="props.name === 'tag'">
       <path
         d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1a1 1 0 0 1 .7.3l7.4 7.4a1.5 1.5 0 0 1 0 2.1l-7.2 7.2a1.5 1.5 0 0 1-2.1 0l-7.6-7.6a.9.9 0 0 1-.3-.3Z"

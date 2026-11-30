@@ -51,6 +51,22 @@ export default defineEventHandler(async (event) => {
     0,
   );
 
+  const filesByResponseId = new Map<
+    string,
+    Array<{ id: string; questionId: string; name: string; size: number; mime: string }>
+  >();
+  for (const f of files) {
+    const list = filesByResponseId.get(f.response_id) ?? [];
+    list.push({
+      id: f.id,
+      questionId: f.question_id,
+      name: f.original_name,
+      size: f.size_bytes,
+      mime: f.mime,
+    });
+    filesByResponseId.set(f.response_id, list);
+  }
+
   return {
     event: eventRow,
     hasForm: true,
@@ -71,15 +87,7 @@ export default defineEventHandler(async (event) => {
       editCount: row.edit_count,
       emailStatus: row.email_status,
       answers,
-      files: files
-        .filter((f) => f.response_id === row.id)
-        .map((f) => ({
-          id: f.id,
-          questionId: f.question_id,
-          name: f.original_name,
-          size: f.size_bytes,
-          mime: f.mime,
-        })),
+      files: filesByResponseId.get(row.id) ?? [],
     })),
     versions: Object.fromEntries(versions.entries()),
     summaries: summarize(

@@ -3,36 +3,47 @@
 import { getRequestHeader, type H3Event } from "h3";
 
 import { execute, query, toMysqlDatetime } from "~~/server/utils/db";
+import { getFormSubmitRateLimitPerIp } from "~~/server/utils/env";
 
 /**
  * Pembatas laju formulir publik (tanpa login) berbasis IP jaringan.
  *
  * Batasnya sengaja longgar karena satu sekolah sering berbagi satu IP publik (NAT),
- * sehingga puluhan siswa sah dapat mengirim dari IP yang sama. Pertahanan utama
+ * sehingga ratusan siswa sah dapat mengirim dari IP yang sama. Pertahanan utama
  * terhadap bot adalah honeypot + token waktu render (server/utils/forms/token.ts).
  */
 
 export type RateKind = "submit" | "edit" | "email";
 
-const BATAS: Record<RateKind, { windowMs: number; perIp: number }> = {
-  submit: { windowMs: 10 * 60 * 1000, perIp: 30 },
-  edit: { windowMs: 10 * 60 * 1000, perIp: 30 },
-  email: { windowMs: 24 * 60 * 60 * 1000, perIp: 200 },
-};
+function getRateConfig(kind: RateKind): { windowMs: number; perIp: number } {
+  if (kind === "submit") {
+    return { windowMs: 10 * 60 * 1000, perIp: getFormSubmitRateLimitPerIp() };
+  }
+  if (kind === "edit") {
+    return { windowMs: 10 * 60 * 1000, perIp: 60 };
+  }
+  return { windowMs: 24 * 60 * 60 * 1000, perIp: 600 };
+}
 
 /**
- * IP klien untuk pembatas laju. Memakai entri PALING KANAN x-forwarded-for
- * (yang ditambahkan proxy hosting), bukan entri pertama yang bisa diisi
- * sembarang oleh klien.
+ * IP klien untuk pembatas laju. Memprioritaskan header proxy terpercaya
+ * (cf-connecting-ip -> x-real-ip -> entri PALING KANAN x-forwarded-for -> socket),
+ * bukan entri pertama yang bisa diisi sembarang oleh klien.
  */
 export function getFormClientIp(event: H3Event): string {
+  const cfIp = getRequestHeader(event, "cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp.slice(0, 64);
+
+  const realIp = getRequestHeader(event, "x-real-ip")?.trim();
+  if (realIp) return realIp.slice(0, 64);
+
   const forwarded = getRequestHeader(event, "x-forwarded-for")
     ?.split(",")
     .map((s) => s.trim())
     .filter(Boolean);
   const ip =
     forwarded?.[forwarded.length - 1] ||
-    getRequestHeader(event, "x-real-ip")?.trim() ||
+    event.node?.req?.socket?.remoteAddress?.trim() ||
     "unknown";
   return ip.slice(0, 64);
 }
@@ -43,7 +54,7 @@ export function getUserAgent(event: H3Event): string | null {
 }
 
 export async function isRateLimited(formId: string, kind: RateKind, ip: string): Promise<boolean> {
-  const { windowMs, perIp } = BATAS[kind];
+  const { windowMs, perIp } = getRateConfig(kind);
   const since = toMysqlDatetime(new Date(Date.now() - windowMs));
   const rows = await query<{ n: number }>(
     "SELECT COUNT(*) AS n FROM form_rate_events WHERE form_id = ? AND kind = ? AND ip = ? AND created_at > ?",

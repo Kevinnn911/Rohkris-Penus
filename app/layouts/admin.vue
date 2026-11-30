@@ -40,17 +40,19 @@ const BASE_MENU: readonly AdminMenuItem[] = [
   { href: "/admin/galeri", label: "Dokumentasi", exact: false, icon: "image" },
   { href: "/admin/berita", label: "Berita", exact: false, icon: "newspaper" },
   { href: "/admin/pengumuman", label: "Pengumuman", exact: false, icon: "megaphone" },
-  { href: "/admin/pengaturan", label: "Pengaturan", exact: false, icon: "settings" },
 ];
 
-const menu = computed<readonly AdminMenuItem[]>(() =>
-  admin.value?.role === "super_admin"
-    ? [
-        ...BASE_MENU,
-        { href: "/admin/akses", label: "Kelola Admin", exact: false, icon: "shield" },
-      ]
-    : BASE_MENU,
-);
+const menu = computed<readonly AdminMenuItem[]>(() => {
+  const role = admin.value?.role;
+  const items: AdminMenuItem[] = [...BASE_MENU];
+  if (role === "super_admin" || role === "admin") {
+    items.push({ href: "/admin/pengaturan", label: "Pengaturan", exact: false, icon: "settings" });
+  }
+  if (role === "super_admin") {
+    items.push({ href: "/admin/akses", label: "Kelola Admin", exact: false, icon: "shield" });
+  }
+  return items;
+});
 
 const ROLE_LABEL: Record<string, string> = {
   super_admin: "Super Admin",

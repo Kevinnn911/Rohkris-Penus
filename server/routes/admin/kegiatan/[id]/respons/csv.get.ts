@@ -10,7 +10,7 @@ import {
   type H3Event,
 } from "h3";
 
-import { getAdminContext } from "~~/server/utils/auth/guard";
+import { getAdminContext, hasRole } from "~~/server/utils/auth/guard";
 import { getEventById } from "~~/server/utils/data/admin";
 import {
   getFormByEventId,
@@ -36,7 +36,7 @@ function sendNotFound(event: H3Event): string {
 
 export default defineEventHandler(async (event) => {
   const ctx = await getAdminContext(event);
-  if (!ctx) return sendNotFound(event);
+  if (!ctx || !hasRole(ctx, "super_admin", "admin")) return sendNotFound(event);
 
   const id = getRouterParam(event, "id") ?? "";
   const [eventRow, form] = await Promise.all([getEventById(id), getFormByEventId(id)]);
@@ -55,6 +55,7 @@ export default defineEventHandler(async (event) => {
     submittedAt: r.submitted_at,
     editedAt: r.edited_at,
     email: r.respondent_email,
+    participantCount: Math.max(1, Number(r.participant_count ?? 1)),
     answers: readAnswers(r.answers),
     versionDefinition: versions.get(r.form_version) ?? null,
     files: namaBerkas,
@@ -62,7 +63,8 @@ export default defineEventHandler(async (event) => {
 
   const queryParams = getQuery(event);
   const pemisah = queryParams.pemisah === "titikkoma" ? ";" : ",";
-  const csv = buildCsv(definition, data, { delimiter: pemisah, includeEmail: form.collect_email });
+  const includeEmail = Boolean(form.collect_email) || rows.some((r) => Boolean(r.respondent_email));
+  const csv = buildCsv(definition, data, { delimiter: pemisah, includeEmail });
   const nama = csvFileName(eventRow.slug, new Date());
 
   setResponseStatus(event, 200);

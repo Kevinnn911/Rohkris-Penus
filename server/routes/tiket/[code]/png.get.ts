@@ -16,9 +16,10 @@ import { formatRentangKegiatan, formatTanggal } from "#shared/utils/date";
 import { getFormByEventId, readDefinition } from "~~/server/utils/data/forms";
 import { queryOne } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
-import { getAdminSecretKey, isDatabaseConfigured } from "~~/server/utils/env";
+import { getTicketSigningSecret, isDatabaseConfigured } from "~~/server/utils/env";
+import { getFormClientIp } from "~~/server/utils/forms/rate-limit";
 import { getTicketByCode } from "~~/server/utils/tickets/data";
-import { renderTicketPng } from "~~/server/utils/tickets/render-ticket-png";
+import { getOrRenderTicketPng, isTicketPngRateLimited } from "~~/server/utils/tickets/png-cache";
 import {
   resolveAttendeeOrg,
   resolveAttendeePhone,
@@ -44,8 +45,19 @@ export default defineEventHandler(async (event) => {
   const sig = typeof queryParams.sig === "string" ? queryParams.sig : "";
   const download = queryParams.download === "1";
 
-  if (!getAdminSecretKey() || !verifyTicketSignature(code, sig) || !isDatabaseConfigured()) {
+  if (!getTicketSigningSecret() || !verifyTicketSignature(code, sig) || !isDatabaseConfigured()) {
     return sendNotFound(event);
+  }
+
+  const clientIp = getFormClientIp(event);
+  if (isTicketPngRateLimited(clientIp)) {
+    setResponseStatus(event, 429);
+    setResponseHeaders(event, {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Retry-After": "60",
+      "Cache-Control": "private, no-store, max-age=0",
+    });
+    return "Terlalu banyak permintaan gambar tiket. Coba lagi sebentar lagi.";
   }
 
   await ensureExtendedFormTicketSchema();
@@ -96,27 +108,30 @@ export default defineEventHandler(async (event) => {
     status: b.status,
   }));
 
-  const pngBuffer = await renderTicketPng({
-    ticketCode: ticket.ticket_code,
-    ticketDesign: eventRow.ticket_design,
-    attendeeName: ticket.attendee_name,
-    attendeeEmail: ticket.attendee_email,
-    attendeePhone: ticket.representative_phone ?? fallbackPhone,
-    attendeeOrg,
-    representativeName: ticket.representative_name,
-    representativePhone: ticket.representative_phone,
-    participantCount: Math.max(1, Number(ticket.participant_count ?? 1)),
-    participants: mappedParticipants,
-    eventTitle: eventRow.title,
-    eventDate,
-    startAt: eventRow.start_at,
-    endAt: eventRow.end_at,
-    eventLocation: eventRow.location,
-    contactInfo: eventRow.contact_info,
-    bannerUrl: eventRow.cover_image_url,
-    benefits: mappedBenefits,
-    checkinStatus: ticket.checkin_status,
-  });
+  const pngBuffer = await getOrRenderTicketPng(
+    {
+      ticketCode: ticket.ticket_code,
+      ticketDesign: eventRow.ticket_design,
+      attendeeName: ticket.attendee_name,
+      attendeeEmail: ticket.attendee_email,
+      attendeePhone: ticket.representative_phone ?? fallbackPhone,
+      attendeeOrg,
+      representativeName: ticket.representative_name,
+      representativePhone: ticket.representative_phone,
+      participantCount: Math.max(1, Number(ticket.participant_count ?? 1)),
+      participants: mappedParticipants,
+      eventTitle: eventRow.title,
+      eventDate,
+      startAt: eventRow.start_at,
+      endAt: eventRow.end_at,
+      eventLocation: eventRow.location,
+      contactInfo: eventRow.contact_info,
+      bannerUrl: eventRow.cover_image_url,
+      benefits: mappedBenefits,
+      checkinStatus: ticket.checkin_status,
+    },
+    `${ticket.updated_at ?? ""}|${eventRow.updated_at ?? ""}`,
+  );
 
   const safeCode = ticket.ticket_code.replace(/[^A-Z0-9-]/gi, "") || "TIKET";
   const disposition = download ? "attachment" : "inline";

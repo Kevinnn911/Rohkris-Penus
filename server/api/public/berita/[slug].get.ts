@@ -5,7 +5,6 @@ import { createError, defineEventHandler, getRouterParam } from "h3";
 import {
   getNewsBySlug,
   getPublishedEventById,
-  getPublishedNews,
 } from "~~/server/utils/data/public";
 import { markdownToPlainText, renderMarkdown } from "~~/server/utils/markdown";
 
@@ -23,13 +22,11 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: "Berita tidak ditemukan" });
   }
 
-  const [bodyHtml, relatedEvent, latestNews] = await Promise.all([
+  const [bodyHtml, relatedEvent] = await Promise.all([
     renderMarkdown(post.body),
     post.event_id ? getPublishedEventById(post.event_id) : Promise.resolve(null),
-    getPublishedNews(4),
   ]);
 
-  const relatedPosts = latestNews.data.filter((item) => item.id !== post.id).slice(0, 3);
   const plainDescription = post.excerpt ?? markdownToPlainText(post.body);
 
   return {
@@ -37,6 +34,6 @@ export default defineEventHandler(async (event) => {
     bodyHtml,
     plainDescription,
     relatedEvent,
-    relatedPosts,
+    relatedPosts: [],
   };
 });

@@ -5,9 +5,11 @@ import { computed } from "vue";
 import type { EventWithForm, MediaItemRow } from "#shared/types/db";
 import type { UiIconName } from "#shared/types/ui";
 import type { RegistrationCta, RegistrationLabel, RegistrationState } from "#shared/utils/status";
+import { toAbsoluteUrl } from "#shared/utils/url";
 
 type PublicEventDetailResponse = {
   event: EventWithForm;
+  nowIso?: string;
   descriptionHtml: string;
   plainDescription: string;
   media: MediaItemRow[];
@@ -49,9 +51,14 @@ const { data, error } = await useAsyncData<PublicEventDetailResponse>(
 );
 
 if (error.value || !data.value) {
+  const errObj = error.value as { statusCode?: number; status?: number } | null;
+  const errCode = errObj?.statusCode ?? errObj?.status ?? 404;
   throw createError({
-    statusCode: 404,
-    statusMessage: "Kegiatan tidak ditemukan",
+    statusCode: errCode === 404 ? 404 : 503,
+    statusMessage:
+      errCode === 404
+        ? "Kegiatan tidak ditemukan"
+        : "Gagal memuat detail kegiatan. Silakan coba lagi.",
     fatal: true,
   });
 }
@@ -96,6 +103,7 @@ useHead(() => {
   const ev = event.value;
   const desc = detail.value.plainDescription;
   const canonicalUrl = `${siteUrl}/kegiatan/${encodeURIComponent(ev.slug)}`;
+  const absoluteCover = toAbsoluteUrl(siteUrl, ev.cover_image_url);
   const metaTags = [
     { key: "description", name: "description", content: desc },
     { key: "og:title", property: "og:title", content: ev.title },
@@ -104,8 +112,11 @@ useHead(() => {
     { key: "og:url", property: "og:url", content: canonicalUrl },
     { key: "twitter:title", name: "twitter:title", content: ev.title },
     { key: "twitter:description", name: "twitter:description", content: desc },
-    ...(ev.cover_image_url
-      ? [{ key: "og:image", property: "og:image", content: ev.cover_image_url }]
+    ...(absoluteCover
+      ? [
+          { key: "og:image", property: "og:image", content: absoluteCover },
+          { key: "twitter:image", name: "twitter:image", content: absoluteCover },
+        ]
       : []),
   ];
 
@@ -206,27 +217,9 @@ useHead(() => {
             >
               Dokumentasi Kegiatan
             </h2>
-            <ul class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-              <li
-                v-for="item in detail.media"
-                :key="item.id"
-                class="overflow-hidden rounded-card border border-navy-200/80 bg-white p-2"
-              >
-                <img
-                  :src="item.media_url"
-                  :alt="item.alt_text"
-                  loading="lazy"
-                  decoding="async"
-                  class="aspect-square w-full rounded-inner bg-navy-100 object-cover"
-                >
-                <p
-                  v-if="item.caption"
-                  class="px-2 pb-1 pt-2.5 text-xs leading-relaxed text-navy-600 [overflow-wrap:anywhere]"
-                >
-                  {{ item.caption }}
-                </p>
-              </li>
-            </ul>
+            <div class="mt-6">
+              <SiteLightbox :items="detail.media" layout="grid" />
+            </div>
           </section>
         </div>
 
@@ -337,7 +330,7 @@ useHead(() => {
         description="Agenda serupa yang mungkin kamu minati"
       />
       <div class="mt-9">
-        <SiteEventCardGrid :events="detail.related" />
+        <SiteEventCardGrid :events="detail.related" :now-iso="detail.nowIso" />
       </div>
     </section>
   </article>

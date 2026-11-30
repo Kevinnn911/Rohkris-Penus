@@ -20,9 +20,14 @@ const { data, error } = await useAsyncData<PublicFormResponse>(
 );
 
 if (error.value || !data.value) {
+  const errObj = error.value as { statusCode?: number; status?: number } | null;
+  const errCode = errObj?.statusCode ?? errObj?.status ?? 404;
   throw createError({
-    statusCode: 404,
-    statusMessage: "Kegiatan tidak ditemukan",
+    statusCode: errCode === 404 ? 404 : 503,
+    statusMessage:
+      errCode === 404
+        ? "Kegiatan tidak ditemukan"
+        : "Gagal memuat formulir pendaftaran. Silakan coba lagi.",
     fatal: true,
   });
 }
@@ -41,6 +46,11 @@ useHead(() => ({
 
 const formData = computed(() => data.value!);
 const kembali = computed(() => `/kegiatan/${formData.value.event.slug}`);
+const remainingQuota = computed<number | null>(() => {
+  const f = formData.value.form;
+  if (!f || f.quota === null || f.quota === undefined) return null;
+  return Math.max(0, f.quota - f.responseCount);
+});
 const isFormReady = computed(
   () =>
     formData.value.open &&
@@ -114,6 +124,7 @@ async function submitForm(fd: FormData): Promise<PublicFormSubmitResult> {
       </p>
 
       <FormulirFormulirPublik
+        :form-id="formData.form!.id"
         :definition="formData.definition!"
         :token="formData.token!"
         :collect-email="formData.form!.collectEmail"
@@ -121,6 +132,7 @@ async function submitForm(fd: FormData): Promise<PublicFormSubmitResult> {
         :collective-enabled="formData.form!.collectiveEnabled"
         :collective-ticket-mode="formData.form!.collectiveTicketMode"
         :collective-max-participants="formData.form!.collectiveMaxParticipants"
+        :remaining-quota="remainingQuota"
         :on-submit="submitForm"
         :back-href="kembali"
       />

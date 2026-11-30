@@ -6,7 +6,7 @@ import { siteSettingsSchema } from "#shared/utils/validation";
 import { gagal, pesanErrorDatabase, sukses } from "~~/server/utils/action-helpers";
 import { flattenZodFieldErrors } from "~~/server/utils/admin/content-payload";
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
-import { requireAdminForApi } from "~~/server/utils/auth/guard";
+import { requireRolesForApi } from "~~/server/utils/auth/guard";
 import { newId, transaction } from "~~/server/utils/db";
 import { parseJsonOrFormBody, readBodyString } from "~~/server/utils/http";
 
@@ -29,7 +29,7 @@ const KUNCI_PENGATURAN = [
 
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event);
-  const auth = await requireAdminForApi(event);
+  const auth = await requireRolesForApi(event, "super_admin", "admin");
 
   const raw = await parseJsonOrFormBody<Record<string, unknown>>(event);
   const mentah = Object.fromEntries(

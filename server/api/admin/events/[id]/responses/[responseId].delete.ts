@@ -5,14 +5,14 @@ import { defineEventHandler, getRouterParam } from "h3";
 import type { EventFormRow, FormResponseFileRow } from "#shared/types/db";
 import { gagal, pesanErrorDatabase, sukses } from "~~/server/utils/action-helpers";
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
-import { requireAdminForApi } from "~~/server/utils/auth/guard";
+import { requireRolesForApi } from "~~/server/utils/auth/guard";
 import { transaction } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
 import { hapusBerkasFormulir, hapusFolderFormulir } from "~~/server/utils/forms/storage";
 
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event);
-  await requireAdminForApi(event);
+  await requireRolesForApi(event, "super_admin", "admin");
 
   const eventId = getRouterParam(event, "id") ?? "";
   const responseId = getRouterParam(event, "responseId") ?? "";

@@ -45,9 +45,16 @@ const props = withDefaults(
   },
 );
 
+const emit = defineEmits<{
+  refresh: [];
+}>();
+
+const PAGE_SIZE = 30;
 const localPatches = ref<Record<string, LocalTicketPatch>>({});
 const search = ref("");
+const debouncedSearch = ref("");
 const filterStatus = ref<"all" | "unattended" | "attended">("all");
+const currentPage = ref(1);
 const selectedTicketId = ref<string | null>(null);
 const qrDataUrl = ref<string | null>(null);
 const previewPngUrls = ref<{ imageUrl: string; downloadUrl: string } | null>(null);
@@ -58,7 +65,28 @@ const pending = ref(false);
 const notif = ref<{ ok: boolean; message: string } | null>(null);
 
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let modalRequestSeq = 0;
 let overflowAwal = "";
+
+watch(search, (val) => {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(() => {
+    debouncedSearch.value = val;
+    currentPage.value = 1;
+  }, 180);
+});
+
+watch(filterStatus, () => {
+  currentPage.value = 1;
+});
+
+watch(
+  () => props.tickets,
+  () => {
+    localPatches.value = {};
+  },
+);
 
 const tickets = computed<TicketWithBenefits[]>(() =>
   props.tickets.map((t) => {
@@ -148,6 +176,10 @@ onBeforeUnmount(() => {
     clearTimeout(copiedTimer);
     copiedTimer = null;
   }
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
   if (!import.meta.client) return;
   if (selectedTicketId.value) {
     window.removeEventListener("keydown", onModalKeyDown);
@@ -160,8 +192,8 @@ const filteredTickets = computed(() =>
     if (filterStatus.value === "unattended" && t.checkin_status !== "unattended") return false;
     if (filterStatus.value === "attended" && t.checkin_status !== "attended") return false;
 
-    if (!search.value.trim()) return true;
-    const term = search.value.toLowerCase();
+    if (!debouncedSearch.value.trim()) return true;
+    const term = debouncedSearch.value.toLowerCase();
     const inMembers = (t.participants ?? []).some(
       (p) =>
         p.participant_name.toLowerCase().includes(term) ||
@@ -177,6 +209,13 @@ const filteredTickets = computed(() =>
     );
   }),
 );
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredTickets.value.length / PAGE_SIZE)));
+const safePage = computed(() => Math.min(currentPage.value, totalPages.value));
+const paginatedTickets = computed(() => {
+  const start = (safePage.value - 1) * PAGE_SIZE;
+  return filteredTickets.value.slice(start, start + PAGE_SIZE);
+});
 
 const stats = computed(() => {
   const totalTickets = tickets.value.length;
@@ -241,6 +280,7 @@ function getBenefitStats(b: TicketWithBenefits["benefits"][number]) {
 }
 
 async function bukaModalTiket(ticket: TicketWithBenefits): Promise<void> {
+  const reqSeq = ++modalRequestSeq;
   selectedTicketId.value = ticket.id;
   loadingQr.value = true;
   qrDataUrl.value = null;
@@ -254,15 +294,22 @@ async function bukaModalTiket(ticket: TicketWithBenefits): Promise<void> {
       method: "POST",
       body: { ticketCode: ticket.ticket_code, ticketDesign: props.ticketDesign ?? "" },
     });
+    if (reqSeq !== modalRequestSeq || selectedTicketId.value !== ticket.id) return;
     qrDataUrl.value = aset.qrDataUrl;
     previewPngUrls.value = {
       imageUrl: aset.ticketImageUrl,
       downloadUrl: aset.ticketDownloadUrl,
     };
-  } catch {
-    notif.value = { ok: false, message: "Gagal memuat pratinjau tiket." };
+  } catch (err) {
+    if (reqSeq !== modalRequestSeq) return;
+    notif.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal memuat pratinjau tiket.").message,
+    };
   } finally {
-    loadingQr.value = false;
+    if (reqSeq === modalRequestSeq) {
+      loadingQr.value = false;
+    }
   }
 }
 
@@ -298,8 +345,11 @@ async function handleCheckin(ticketId: string): Promise<void> {
     } else {
       notif.value = { ok: false, message: res.message };
     }
-  } catch {
-    notif.value = { ok: false, message: "Gagal mengonfirmasi presensi. Silakan coba lagi." };
+  } catch (err) {
+    notif.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal mengonfirmasi presensi. Silakan coba lagi.").message,
+    };
   } finally {
     pending.value = false;
   }
@@ -331,8 +381,11 @@ async function handleMemberCheckin(ticketId: string, participantId: string): Pro
     } else {
       notif.value = { ok: false, message: res.message };
     }
-  } catch {
-    notif.value = { ok: false, message: "Gagal mencatat presensi anggota." };
+  } catch (err) {
+    notif.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal mencatat presensi anggota.").message,
+    };
   } finally {
     pending.value = false;
   }
@@ -384,8 +437,11 @@ async function handleClaimBenefit(
     } else {
       notif.value = { ok: false, message: res.message };
     }
-  } catch {
-    notif.value = { ok: false, message: "Gagal memproses penukaran kupon." };
+  } catch (err) {
+    notif.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal memproses penukaran kupon.").message,
+    };
   } finally {
     pending.value = false;
   }
@@ -400,8 +456,11 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
       { method: "POST" },
     );
     notif.value = res;
-  } catch {
-    notif.value = { ok: false, message: "Gagal mengirim ulang email tiket." };
+  } catch (err) {
+    notif.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal mengirim ulang email tiket.").message,
+    };
   } finally {
     pending.value = false;
   }
@@ -505,6 +564,14 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
           </button>
         </div>
 
+        <button
+          type="button"
+          class="pressable inline-flex min-h-10 items-center gap-1.5 rounded-full border border-navy-200 bg-white px-3.5 text-xs font-semibold text-navy-800 hover:bg-navy-50"
+          @click="emit('refresh')"
+        >
+          Muat Ulang
+        </button>
+
         <NuxtLink
           :to="`/admin/kegiatan/${props.eventId}/scan`"
           class="pressable inline-flex min-h-10 items-center gap-2 rounded-full bg-navy-950 px-4 text-sm font-medium text-white shadow-sm hover:bg-navy-900"
@@ -548,7 +615,7 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
           </thead>
           <tbody class="divide-y divide-navy-100">
             <tr
-              v-for="t in filteredTickets"
+              v-for="t in paginatedTickets"
               :key="t.id"
               class="align-top transition-colors hover:bg-navy-50/50"
             >
@@ -718,6 +785,39 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div
+        v-if="totalPages > 1"
+        class="flex flex-wrap items-center justify-between gap-3 border-t border-navy-100 bg-ivory-50/70 px-5 py-3 text-xs text-navy-600"
+      >
+        <span class="tabular-nums">
+          Menampilkan {{ (safePage - 1) * PAGE_SIZE + 1 }}-{{
+            Math.min(safePage * PAGE_SIZE, filteredTickets.length)
+          }}
+          dari {{ filteredTickets.length }} tiket
+        </span>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            :disabled="safePage <= 1"
+            class="min-h-9 rounded-full border border-navy-200 bg-white px-3.5 font-semibold text-navy-800 hover:bg-navy-50 disabled:opacity-40"
+            @click="currentPage = Math.max(1, safePage - 1)"
+          >
+            Sebelumnya
+          </button>
+          <span class="font-semibold text-navy-950 tabular-nums">
+            Hal. {{ safePage }} / {{ totalPages }}
+          </span>
+          <button
+            type="button"
+            :disabled="safePage >= totalPages"
+            class="min-h-9 rounded-full border border-navy-200 bg-white px-3.5 font-semibold text-navy-800 hover:bg-navy-50 disabled:opacity-40"
+            @click="currentPage = Math.min(totalPages, safePage + 1)"
+          >
+            Berikutnya
+          </button>
+        </div>
       </div>
     </div>
 

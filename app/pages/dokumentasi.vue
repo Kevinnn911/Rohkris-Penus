@@ -32,7 +32,7 @@ useHead({
   link: [{ key: "canonical", rel: "canonical", href: `${siteUrl}/dokumentasi` }],
 });
 
-const { data } = await useAsyncData<PublicDokumentasiResponse>(
+const { data, error, refresh } = await useAsyncData<PublicDokumentasiResponse>(
   "public-dokumentasi",
   () => $fetch<PublicDokumentasiResponse>("/api/public/dokumentasi"),
   {
@@ -40,7 +40,7 @@ const { data } = await useAsyncData<PublicDokumentasiResponse>(
   },
 );
 
-const failed = computed(() => data.value?.failed ?? false);
+const failed = computed(() => Boolean(error.value) || (data.value?.failed ?? false));
 const media = computed(() => data.value?.media ?? []);
 </script>
 
@@ -62,7 +62,13 @@ const media = computed(() => data.value?.media ?? []);
     </SitePageHeader>
 
     <div class="mx-auto max-w-7xl px-4 pb-8 pt-16 sm:px-8 sm:pt-20">
-      <UiErrorState v-if="failed" />
+      <UiErrorState v-if="failed">
+        <template #action>
+          <UiButton variant="secondary" @click="refresh()">
+            Coba lagi
+          </UiButton>
+        </template>
+      </UiErrorState>
       <UiEmptyState
         v-else-if="media.length === 0"
         icon="image"

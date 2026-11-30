@@ -7,6 +7,7 @@ import {
   type FormDefinition,
   type StoredAnswers,
 } from "#shared/types/forms";
+import { isValidPhoneNumber, stripInvisiblePhoneChars } from "#shared/utils/forms/validate-answers";
 
 /**
  * Logika murni Mode Pendaftaran Perwakilan / Kolektif (bisa ON / OFF per kegiatan).
@@ -25,7 +26,6 @@ export const COLLECTIVE_NAME_MAX_LENGTH = 120;
 export const COLLECTIVE_NOTE_MAX_LENGTH = 120;
 export const COLLECTIVE_PHONE_MAX_LENGTH = 40;
 
-const PHONE_PATTERN = /^\+?[0-9][0-9\s().-]{6,24}[0-9]$/;
 const IGNORED_PLACEHOLDER = /^(?:-|tidak\s*ada|kosong|nihil|none|n\/a)$/i;
 
 export type { CollectiveParticipantInput, CollectiveSubmissionData };
@@ -95,7 +95,7 @@ export function readCollectiveFromAnswers(answers: StoredAnswers): CollectiveSub
   const raw = answers._collective;
   if (!isPlainObject(raw)) return null;
   const repName = typeof raw.repName === "string" ? raw.repName.trim() : "";
-  const repPhone = typeof raw.repPhone === "string" ? raw.repPhone.trim() : "";
+  const repPhone = typeof raw.repPhone === "string" ? stripInvisiblePhoneChars(raw.repPhone) : "";
   const repOrg = typeof raw.repOrg === "string" && raw.repOrg.trim() ? raw.repOrg.trim() : undefined;
   const repIncluded = Boolean(raw.repIncluded);
   const rawList = Array.isArray(raw.participants) ? raw.participants : [];
@@ -146,7 +146,7 @@ export function validateCollectivePayload(
   }
 
   const repName = typeof raw.repName === "string" ? raw.repName.trim() : "";
-  const repPhone = typeof raw.repPhone === "string" ? raw.repPhone.trim() : "";
+  const repPhone = typeof raw.repPhone === "string" ? stripInvisiblePhoneChars(raw.repPhone) : "";
   const repOrg = typeof raw.repOrg === "string" && raw.repOrg.trim() ? raw.repOrg.trim() : undefined;
   const repIncluded = Boolean(raw.repIncluded);
 
@@ -158,7 +158,7 @@ export function validateCollectivePayload(
 
   if (!repPhone) {
     errors._rep_phone = "Nomor WhatsApp perwakilan wajib diisi agar panitia dapat menghubungi.";
-  } else if (repPhone.length > COLLECTIVE_PHONE_MAX_LENGTH || !PHONE_PATTERN.test(repPhone)) {
+  } else if (repPhone.length > COLLECTIVE_PHONE_MAX_LENGTH || !isValidPhoneNumber(repPhone)) {
     errors._rep_phone = "Masukkan nomor WhatsApp/telepon yang valid (contoh: 081234567890).";
   }
 

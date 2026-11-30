@@ -8,8 +8,10 @@ import type {
   TicketEmailData,
   TicketEmailParticipant,
 } from "~~/server/utils/forms/email-template";
-import { renderTicketPng } from "~~/server/utils/tickets/render-ticket-png";
+import { getOrRenderTicketPng } from "~~/server/utils/tickets/png-cache";
 import { buildPublicTicketPngUrl, buildPublicTicketUrl } from "~~/server/utils/tickets/ticket-code";
+
+const MAX_INLINE_TICKET_ATTACHMENTS = 5;
 
 export type EmailCidAttachment = {
   filename: string;
@@ -65,12 +67,13 @@ export async function buildTicketEmailAssets(params: {
   const attachments: EmailCidAttachment[] = [];
   const cards: TicketEmailCard[] = [];
 
-  for (let i = 0; i < tickets.length; i += 1) {
+  const inlineCount = Math.min(tickets.length, MAX_INLINE_TICKET_ATTACHMENTS);
+  for (let i = 0; i < inlineCount; i += 1) {
     const item = tickets[i]!;
     const cid = `e-tiket-card-${i + 1}`;
     const safeCode = item.ticketCode.replace(/[^A-Z0-9-]/gi, "") || `TIKET-${i + 1}`;
 
-    const pngBuffer = await renderTicketPng({
+    const pngBuffer = await getOrRenderTicketPng({
       ticketCode: item.ticketCode,
       ticketDesign: event.ticket_design,
       attendeeName: item.attendeeName,

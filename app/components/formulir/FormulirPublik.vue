@@ -1,9 +1,10 @@
 <!-- File: app/components/formulir/FormulirPublik.vue -->
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 
 import {
   allQuestions,
+  isQuestion,
   type Answers,
   type AnswerValue,
   type CollectiveSubmissionData,
@@ -15,7 +16,7 @@ import type {
   FormTicketPayload,
   KirimFn,
 } from "#shared/types/formulir-publik";
-import { nextSectionIndex } from "#shared/utils/forms/branching";
+import { computePath, nextSectionIndex, questionIdsOnPath } from "#shared/utils/forms/branching";
 import {
   COLLECTIVE_DEFAULT_MAX_PARTICIPANTS,
   COLLECTIVE_NAME_MAX_LENGTH,
@@ -27,9 +28,23 @@ import { isValidEmail, validateSection } from "#shared/utils/forms/validate-answ
 import type { WhatsappInvite } from "#shared/utils/forms/whatsapp";
 
 type DraftParticipantRow = {
+  _uid: string;
   name: string;
   note: string;
 };
+
+let rowUidCounter = 0;
+function nextRowUid(): string {
+  rowUidCounter += 1;
+  return `p_${Date.now().toString(36)}_${rowUidCounter}`;
+}
+
+function createIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID().replace(/-/g, "");
+  }
+  return `idem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`;
+}
 
 type SelesaiState = {
   message: string;
@@ -43,6 +58,7 @@ type SelesaiState = {
 
 const props = withDefaults(
   defineProps<{
+    formId?: string;
     definition: FormDefinition;
     /** Token anti-spam bertanda tangan dari server (kosong pada pratinjau). */
     token: string;
@@ -51,6 +67,7 @@ const props = withDefaults(
     collectiveEnabled?: boolean;
     collectiveTicketMode?: CollectiveTicketMode;
     collectiveMaxParticipants?: number;
+    remainingQuota?: number | null;
     initialCollective?: CollectiveSubmissionData | null;
     onSubmit?: KirimFn;
     initialAnswers?: Answers;
@@ -65,9 +82,11 @@ const props = withDefaults(
     submitLabel?: string;
   }>(),
   {
+    formId: undefined,
     collectiveEnabled: false,
     collectiveTicketMode: "group_single",
     collectiveMaxParticipants: COLLECTIVE_DEFAULT_MAX_PARTICIPANTS,
+    remainingQuota: null,
     initialCollective: null,
     onSubmit: undefined,
     initialAnswers: () => ({}),
@@ -88,6 +107,13 @@ const maxParticipants = computed(() =>
   ),
 );
 
+const effectiveMaxParticipants = computed(() => {
+  if (props.remainingQuota !== null && props.remainingQuota !== undefined && props.remainingQuota > 0) {
+    return Math.max(1, Math.min(maxParticipants.value, props.remainingQuota));
+  }
+  return maxParticipants.value;
+});
+
 const answers = ref<Answers>({ ...props.initialAnswers });
 const files = ref<Record<string, File[]>>({});
 const kept = ref<Record<string, BerkasLama[]>>(
@@ -98,6 +124,8 @@ const kept = ref<Record<string, BerkasLama[]>>(
 const email = ref(props.initialEmail);
 const consent = ref(false);
 const honeypot = ref("");
+const idempotencyKey = ref<string>(createIdempotencyKey());
+const drafDipulihkan = ref(false);
 
 // State Mode Perwakilan / Kolektif
 const repName = ref<string>(props.initialCollective?.repName ?? "");
@@ -107,10 +135,11 @@ const repIncluded = ref<boolean>(props.initialCollective?.repIncluded ?? true);
 const participantRows = ref<DraftParticipantRow[]>(
   props.initialCollective?.participants && props.initialCollective.participants.length > 0
     ? props.initialCollective.participants.map((p) => ({
+        _uid: nextRowUid(),
         name: p.name,
         note: p.note ?? "",
       }))
-    : [{ name: props.initialCollective?.repName ?? "", note: "" }],
+    : [{ _uid: nextRowUid(), name: props.initialCollective?.repName ?? "", note: "" }],
 );
 
 const riwayat = ref<number[]>([0]);
@@ -119,6 +148,133 @@ const pesan = ref<{ tone: "danger" | "info"; text: string; reload?: boolean } | 
 const selesai = ref<SelesaiState | null>(null);
 const pending = ref(false);
 const atasRef = ref<HTMLDivElement | null>(null);
+
+const draftStorageKey = computed(() =>
+  !props.preview && !props.emailLocked && props.formId
+    ? `rohkris_form_draft_${props.formId}`
+    : null,
+);
+
+onMounted(() => {
+  const key = draftStorageKey.value;
+  if (!key || typeof window === "undefined") return;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as {
+      answers?: Answers;
+      email?: string;
+      repName?: string;
+      repPhone?: string;
+      repOrg?: string;
+      repIncluded?: boolean;
+      participants?: Array<{ name?: string; note?: string }>;
+      idempotencyKey?: string;
+    };
+    let restoredAny = false;
+    if (parsed.answers && typeof parsed.answers === "object" && Object.keys(parsed.answers).length > 0) {
+      answers.value = { ...answers.value, ...parsed.answers };
+      restoredAny = true;
+    }
+    if (typeof parsed.email === "string" && parsed.email.trim()) {
+      email.value = parsed.email;
+      restoredAny = true;
+    }
+    if (props.collectiveEnabled) {
+      if (typeof parsed.repName === "string" && parsed.repName.trim()) {
+        repName.value = parsed.repName;
+        restoredAny = true;
+      }
+      if (typeof parsed.repPhone === "string" && parsed.repPhone.trim()) {
+        repPhone.value = parsed.repPhone;
+        restoredAny = true;
+      }
+      if (typeof parsed.repOrg === "string" && parsed.repOrg.trim()) {
+        repOrg.value = parsed.repOrg;
+      }
+      if (typeof parsed.repIncluded === "boolean") {
+        repIncluded.value = parsed.repIncluded;
+      }
+      if (Array.isArray(parsed.participants) && parsed.participants.length > 0) {
+        participantRows.value = parsed.participants
+          .slice(0, effectiveMaxParticipants.value)
+          .map((p) => ({
+            _uid: nextRowUid(),
+            name: typeof p.name === "string" ? p.name : "",
+            note: typeof p.note === "string" ? p.note : "",
+          }));
+        restoredAny = true;
+      }
+    }
+    if (typeof parsed.idempotencyKey === "string" && parsed.idempotencyKey.length >= 16) {
+      idempotencyKey.value = parsed.idempotencyKey;
+    }
+    if (restoredAny) {
+      drafDipulihkan.value = true;
+    }
+  } catch {
+    // Abaikan draf rusak di sessionStorage.
+  }
+});
+
+let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
+watch(
+  [answers, email, repName, repPhone, repOrg, repIncluded, participantRows],
+  () => {
+    const key = draftStorageKey.value;
+    if (!key || selesai.value || typeof window === "undefined") return;
+    if (draftSaveTimer) clearTimeout(draftSaveTimer);
+    draftSaveTimer = setTimeout(() => {
+      try {
+        window.sessionStorage.setItem(
+          key,
+          JSON.stringify({
+            answers: answers.value,
+            email: email.value,
+            repName: repName.value,
+            repPhone: repPhone.value,
+            repOrg: repOrg.value,
+            repIncluded: repIncluded.value,
+            participants: participantRows.value.map((r) => ({ name: r.name, note: r.note })),
+            idempotencyKey: idempotencyKey.value,
+          }),
+        );
+      } catch {
+        // Abaikan jika kuota sessionStorage penuh atau mode privat ketat.
+      }
+    }, 350);
+  },
+  { deep: true },
+);
+
+function bersihkanDrafLokal() {
+  const key = draftStorageKey.value;
+  if (!key || typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Abaikan
+  }
+}
+
+function resetDraf() {
+  bersihkanDrafLokal();
+  answers.value = { ...props.initialAnswers };
+  email.value = props.initialEmail;
+  repName.value = props.initialCollective?.repName ?? "";
+  repPhone.value = props.initialCollective?.repPhone ?? "";
+  repOrg.value = props.initialCollective?.repOrg ?? "";
+  repIncluded.value = props.initialCollective?.repIncluded ?? true;
+  participantRows.value = [
+    { _uid: nextRowUid(), name: props.initialCollective?.repName ?? "", note: "" },
+  ];
+  files.value = {};
+  errors.value = {};
+  pesan.value = null;
+  riwayat.value = [0];
+  idempotencyKey.value = createIdempotencyKey();
+  drafDipulihkan.value = false;
+}
 
 const indeks = computed(() => riwayat.value[riwayat.value.length - 1] ?? 0);
 const section = computed(() => props.definition.sections[indeks.value]);
@@ -158,7 +314,7 @@ function handleRepNameChange(nextVal: string) {
   if (repIncluded.value) {
     hapusGalat("_participant_0");
     if (participantRows.value.length === 0) {
-      participantRows.value = [{ name: nextVal, note: "" }];
+      participantRows.value = [{ _uid: nextRowUid(), name: nextVal, note: "" }];
       return;
     }
     const copy = [...participantRows.value];
@@ -168,53 +324,66 @@ function handleRepNameChange(nextVal: string) {
 }
 
 function handleToggleRepIncluded(checked: boolean) {
-  repIncluded.value = checked;
   hapusGalat("_participants");
   hapusGalat("_participant_0");
 
   const prev = participantRows.value;
   if (checked) {
     if (prev.length === 0) {
-      participantRows.value = [{ name: repName.value, note: "" }];
+      repIncluded.value = true;
+      participantRows.value = [{ _uid: nextRowUid(), name: repName.value, note: "" }];
       return;
     }
     const first = prev[0]!;
     if (!first.name.trim() || first.name.trim().toLowerCase() === repName.value.trim().toLowerCase()) {
+      repIncluded.value = true;
       const copy = [...prev];
       copy[0] = { ...first, name: repName.value };
       participantRows.value = copy;
       return;
     }
-    if (prev.length < maxParticipants.value) {
-      participantRows.value = [{ name: repName.value, note: "" }, ...prev];
+    if (prev.length < effectiveMaxParticipants.value) {
+      repIncluded.value = true;
+      participantRows.value = [{ _uid: nextRowUid(), name: repName.value, note: "" }, ...prev];
       return;
     }
-    const copy = [...prev];
-    copy[0] = { ...first, name: repName.value };
-    participantRows.value = copy;
+    // Kapasitas penuh dan peserta #1 sudah diisi orang lain: jangan menimpa diam-diam.
+    repIncluded.value = false;
+    errors.value = {
+      ...errors.value,
+      _participants:
+        "Daftar peserta sudah mencapai batas maksimal. Hapus 1 peserta terlebih dahulu bila Anda ikut hadir.",
+    };
     return;
   }
 
+  repIncluded.value = false;
   // Saat perwakilan tidak ikut hadir sebagai peserta:
   if (prev.length > 1 && prev[0]?.name.trim().toLowerCase() === repName.value.trim().toLowerCase()) {
     participantRows.value = prev.slice(1);
     return;
   }
   if (prev.length === 1 && prev[0]?.name.trim().toLowerCase() === repName.value.trim().toLowerCase()) {
-    participantRows.value = [{ name: "", note: prev[0].note }];
+    participantRows.value = [{ _uid: prev[0]._uid, name: "", note: prev[0].note }];
   }
 }
 
 function tambahBarisPeserta() {
-  if (participantRows.value.length >= maxParticipants.value) return;
+  if (participantRows.value.length >= effectiveMaxParticipants.value) return;
   hapusGalat("_participants");
-  participantRows.value = [...participantRows.value, { name: "", note: "" }];
+  participantRows.value = [...participantRows.value, { _uid: nextRowUid(), name: "", note: "" }];
 }
 
 function hapusBarisPeserta(index: number) {
   if (participantRows.value.length <= 1) return;
   if (index === 0 && repIncluded.value) return;
-  hapusGalat(`_participant_${index}`);
+  const cleanedErrors: Record<string, string> = {};
+  for (const [k, v] of Object.entries(errors.value)) {
+    if (!k.startsWith("_participant_") && k !== "_participants") {
+      cleanedErrors[k] = v;
+    }
+  }
+  errors.value = cleanedErrors;
   participantRows.value = participantRows.value.filter((_, i) => i !== index);
 }
 
@@ -224,6 +393,19 @@ function ubahBarisPeserta(index: number, patch: Partial<DraftParticipantRow>) {
   participantRows.value = participantRows.value.map((row, i) =>
     i === index ? { ...row, ...patch } : row,
   );
+}
+
+function hitungTotalBytesLain(excludeQuestionId: string): number {
+  let bytes = 0;
+  for (const [qid, list] of Object.entries(files.value)) {
+    if (qid === excludeQuestionId) continue;
+    for (const f of list) bytes += f.size;
+  }
+  for (const [qid, list] of Object.entries(kept.value)) {
+    if (qid === excludeQuestionId) continue;
+    for (const f of list) bytes += f.size;
+  }
+  return bytes;
 }
 
 function hitungBerkas(): Record<string, number> {
@@ -243,13 +425,45 @@ function gulirKeAtas() {
   });
 }
 
+function cariBagianUntukGalat(errorKey: string): number | null {
+  if (
+    errorKey === "_email" ||
+    errorKey.startsWith("_rep_") ||
+    errorKey === "_participants" ||
+    errorKey.startsWith("_participant_")
+  ) {
+    return 0;
+  }
+  for (let si = 0; si < props.definition.sections.length; si += 1) {
+    const sec = props.definition.sections[si]!;
+    if (sec.items.some((it) => isQuestion(it) && it.id === errorKey)) {
+      return si;
+    }
+  }
+  return null;
+}
+
 function fokusGalat(ids: string[]) {
   if (ids.length === 0) return;
-  requestAnimationFrame(() => {
-    const el = document.querySelector<HTMLElement>(
-      `[data-q="${ids[0]}"] input, [data-q="${ids[0]}"] textarea, [data-q="${ids[0]}"] select`,
-    );
-    el?.focus();
+  const firstKey = ids[0]!;
+  const targetSectionIdx = cariBagianUntukGalat(firstKey);
+  if (targetSectionIdx !== null && targetSectionIdx !== indeks.value) {
+    const posInHistory = riwayat.value.lastIndexOf(targetSectionIdx);
+    riwayat.value =
+      posInHistory >= 0
+        ? riwayat.value.slice(0, posInHistory + 1)
+        : [targetSectionIdx];
+  }
+  nextTick(() => {
+    requestAnimationFrame(() => {
+      const container = document.querySelector<HTMLElement>(`[data-q="${firstKey}"]`);
+      const inputEl = container?.querySelector<HTMLElement>("input, textarea, select");
+      const scrollTarget = inputEl ?? container;
+      if (scrollTarget) {
+        scrollTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+        inputEl?.focus({ preventScroll: true });
+      }
+    });
   });
 }
 
@@ -257,11 +471,12 @@ function cekBagian(): Record<string, string> {
   if (!section.value) return {};
   const e: Record<string, string> = {};
   if (indeks.value === 0 && props.collectEmail) {
-    if (!email.value.trim()) e._email = "Alamat email wajib diisi.";
-    else if (!isValidEmail(email.value)) e._email = "Masukkan alamat email yang valid.";
+    const cleanEmail = email.value.trim();
+    if (!cleanEmail) e._email = "Alamat email wajib diisi.";
+    else if (!isValidEmail(cleanEmail)) e._email = "Masukkan alamat email yang valid.";
   }
   if (indeks.value === 0 && props.collectiveEnabled) {
-    const checkCol = validateCollectivePayload(susunPayloadKolektif(), maxParticipants.value);
+    const checkCol = validateCollectivePayload(susunPayloadKolektif(), effectiveMaxParticipants.value);
     if (!checkCol.ok) {
       Object.assign(e, checkCol.errors);
     }
@@ -300,16 +515,23 @@ function bangunPayload(): FormData {
   if (honeypot.value) fd.append("website", honeypot.value);
   fd.append("answers", JSON.stringify(answers.value));
   fd.append("token", props.token);
+  fd.append("idempotencyKey", idempotencyKey.value);
   if (props.collectEmail) fd.append("email", email.value.trim());
   if (consent.value) fd.append("consent", "on");
   if (props.collectiveEnabled) {
     fd.append("collective", JSON.stringify(susunPayloadKolektif()));
   }
 
+  // Kirim hanya berkas dari pertanyaan yang berada pada jalur percabangan aktif.
+  const activePath = computePath(props.definition, answers.value);
+  const activeQuestionIds = questionIdsOnPath(props.definition, activePath);
+
   for (const [qid, list] of Object.entries(files.value)) {
+    if (!activeQuestionIds.has(qid)) continue;
     for (const f of list) fd.append(`file:${qid}`, f);
   }
   for (const [qid, list] of Object.entries(kept.value)) {
+    if (!activeQuestionIds.has(qid)) continue;
     for (const f of list) fd.append(`keep:${qid}`, f.id);
   }
   return fd;
@@ -341,11 +563,17 @@ async function kirim() {
   try {
     const hasil = await props.onSubmit(bangunPayload());
     if (!hasil.ok) {
-      if (hasil.errors) errors.value = hasil.errors;
-      pesan.value = { tone: "danger", text: hasil.message, reload: hasil.reload };
-      gulirKeAtas();
+      if (hasil.errors && Object.keys(hasil.errors).length > 0) {
+        errors.value = hasil.errors;
+        pesan.value = { tone: "danger", text: hasil.message, reload: hasil.reload };
+        fokusGalat(Object.keys(hasil.errors));
+      } else {
+        pesan.value = { tone: "danger", text: hasil.message, reload: hasil.reload };
+        gulirKeAtas();
+      }
       return;
     }
+    bersihkanDrafLokal();
     selesai.value = {
       message: hasil.message,
       editPath: hasil.editPath,
@@ -482,6 +710,40 @@ function reloadPage() {
       <span v-if="section.title" class="text-navy-950"> - {{ section.title }}</span>
     </p>
 
+    <div
+      v-if="drafDipulihkan"
+      role="status"
+      class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-navy-200 bg-ivory-50 px-4 py-2.5 text-xs text-navy-700"
+    >
+      <span>Draf isian sebelumnya dipulihkan otomatis agar ketikan Anda tidak hilang.</span>
+      <button
+        type="button"
+        class="font-semibold text-navy-950 underline underline-offset-4 hover:no-underline"
+        @click="resetDraf"
+      >
+        Mulai ulang
+      </button>
+    </div>
+
+    <div
+      v-if="pesan"
+      role="alert"
+      class="mb-5 flex items-start gap-3 rounded-2xl border border-danger-600/25 bg-danger-50 px-4 py-3.5 text-sm font-medium text-danger-700"
+    >
+      <UiIcon name="alert" class="mt-px size-4 shrink-0" />
+      <div class="min-w-0">
+        <p>{{ pesan.text }}</p>
+        <button
+          v-if="pesan.reload"
+          type="button"
+          class="mt-1 underline underline-offset-4 hover:no-underline"
+          @click="reloadPage"
+        >
+          Muat ulang halaman
+        </button>
+      </div>
+    </div>
+
     <form novalidate class="space-y-5" @submit.prevent="handleFormSubmit">
       <!-- Honeypot: tidak terlihat & tidak bisa difokus pengguna sungguhan. -->
       <div aria-hidden="true" class="absolute -left-[9999px] h-px w-px overflow-hidden">
@@ -555,10 +817,7 @@ function reloadPage() {
 
         <!-- BLOK PENDAFTARAN PERWAKILAN & DAFTAR PESERTA (Aktif bila collectiveEnabled = true) -->
         <template v-if="si === 0 && collectiveEnabled">
-          <FormulirKartu
-            :galat="Boolean(errors._rep_name || errors._rep_phone || errors._rep_org)"
-            :data-q="errors._rep_name ? '_rep_name' : errors._rep_phone ? '_rep_phone' : '_rep_org'"
-          >
+          <FormulirKartu :galat="Boolean(errors._rep_name || errors._rep_phone || errors._rep_org)">
             <div class="flex items-start gap-3 border-b border-navy-100 pb-4">
               <span
                 class="grid size-9 shrink-0 place-items-center rounded-2xl bg-gold-200 text-navy-950 ring-1 ring-inset ring-navy-950/15"
@@ -583,6 +842,7 @@ function reloadPage() {
                 <input
                   id="formulir-rep-name"
                   type="text"
+                  autocomplete="name"
                   :maxlength="COLLECTIVE_NAME_MAX_LENGTH"
                   :value="repName"
                   placeholder="Masukkan nama lengkap perwakilan"
@@ -615,6 +875,7 @@ function reloadPage() {
                     id="formulir-rep-phone"
                     type="tel"
                     inputmode="tel"
+                    autocomplete="tel"
                     :maxlength="COLLECTIVE_PHONE_MAX_LENGTH"
                     :value="repPhone"
                     placeholder="Contoh: 081234567890"
@@ -644,6 +905,7 @@ function reloadPage() {
                   <input
                     id="formulir-rep-org"
                     type="text"
+                    autocomplete="organization"
                     :maxlength="COLLECTIVE_NOTE_MAX_LENGTH"
                     :value="repOrg"
                     placeholder="Contoh: XI RPL 1 / SMK Plus Pelita Nusantara"
@@ -678,7 +940,7 @@ function reloadPage() {
             <div class="flex flex-wrap items-start justify-between gap-3 border-b border-navy-100 pb-4">
               <div>
                 <h3 class="text-md font-bold text-navy-950">
-                  Daftar Peserta yang Didaftarkan ({{ participantRows.length }}/{{ maxParticipants }})
+                  Daftar Peserta yang Didaftarkan ({{ participantRows.length }}/{{ effectiveMaxParticipants }})
                 </h3>
                 <p class="mt-0.5 text-sm leading-relaxed text-navy-600">
                   {{
@@ -688,12 +950,18 @@ function reloadPage() {
                   }}
                 </p>
               </div>
+              <span
+                v-if="remainingQuota !== null"
+                class="inline-flex shrink-0 items-center rounded-full border border-navy-200 bg-ivory-50 px-3 py-1 text-xs font-semibold text-navy-800 tabular-nums"
+              >
+                Sisa kuota: {{ remainingQuota }} kursi
+              </span>
             </div>
 
             <div class="mt-4 space-y-3">
               <div
                 v-for="(row, idx) in participantRows"
-                :key="idx"
+                :key="row._uid"
                 :data-q="`_participant_${idx}`"
                 :class="
                   cn(
@@ -792,7 +1060,7 @@ function reloadPage() {
               {{ errors._participants }}
             </p>
 
-            <div v-if="participantRows.length < maxParticipants" class="mt-4">
+            <div v-if="participantRows.length < effectiveMaxParticipants" class="mt-4">
               <button
                 type="button"
                 class="pressable inline-flex min-h-11 items-center gap-2 rounded-full border border-navy-950 bg-gold-200 px-4 py-2 text-xs font-extrabold text-navy-950 hover:bg-gold-300"
@@ -803,7 +1071,11 @@ function reloadPage() {
               </button>
             </div>
             <p v-else class="mt-3 text-xs text-navy-500">
-              Batas maksimal {{ maxParticipants }} peserta per perwakilan telah tercapai.
+              {{
+                remainingQuota !== null && remainingQuota < maxParticipants
+                  ? `Batas sisa kuota kegiatan (${effectiveMaxParticipants} kursi) telah tercapai.`
+                  : `Batas maksimal ${effectiveMaxParticipants} peserta per perwakilan telah tercapai.`
+              }}
             </p>
           </FormulirKartu>
         </template>
@@ -817,6 +1089,7 @@ function reloadPage() {
               :error="errors[it.id]"
               :files="files[it.id] ?? []"
               :kept-files="kept[it.id] ?? []"
+              :total-other-file-bytes="hitungTotalBytesLain(it.id)"
               :disabled="pending"
               @update:model-value="(v) => setJawaban(it.id, v)"
               @update:files="(f) => setFilesForQuestion(it.id, f)"

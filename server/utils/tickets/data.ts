@@ -9,7 +9,7 @@ import type {
 } from "#shared/types/db";
 import type { CollectiveParticipantInput, CollectiveTicketMode, StoredAnswers } from "#shared/types/forms";
 import { readDefinition } from "~~/server/utils/data/forms";
-import { execute, newId, nowDb, query, queryOne } from "~~/server/utils/db";
+import { newId, nowDb, query, queryOne, transaction } from "~~/server/utils/db";
 import {
   MAX_ATTENDEE_NAME_LENGTH,
   MAX_BENEFIT_KEY_LENGTH,
@@ -56,8 +56,6 @@ export async function issueTicketInTx(
   },
 ): Promise<{ ticketId: string; ticketCode: string }> {
   const ticketId = newId();
-  const ticketCode = await generateUniqueTicketCodeInTx(tx, params.eventSlug);
-
   const safeName = (params.attendeeName.trim() || "Peserta Rohkris").slice(
     0,
     MAX_ATTENDEE_NAME_LENGTH,
@@ -70,23 +68,40 @@ export async function issueTicketInTx(
     ? params.representativePhone.trim().slice(0, 40)
     : null;
 
-  await tx.execute(
-    `INSERT INTO event_tickets
-       (id, response_id, event_id, ticket_code, attendee_name, attendee_email,
-        representative_name, representative_phone, participant_count, checkin_status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unattended')`,
-    [
-      ticketId,
-      params.responseId,
-      params.eventId,
-      ticketCode,
-      safeName,
-      params.attendeeEmail,
-      repName,
-      repPhone,
-      participantCount,
-    ],
-  );
+  let ticketCode = await generateUniqueTicketCodeInTx(tx, params.eventSlug);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await tx.execute(
+        `INSERT INTO event_tickets
+           (id, response_id, event_id, ticket_code, attendee_name, attendee_email,
+            representative_name, representative_phone, participant_count, checkin_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unattended')`,
+        [
+          ticketId,
+          params.responseId,
+          params.eventId,
+          ticketCode,
+          safeName,
+          params.attendeeEmail,
+          repName,
+          repPhone,
+          participantCount,
+        ],
+      );
+      break;
+    } catch (err) {
+      const dbErr = err as { code?: string; message?: string };
+      if (
+        dbErr.code === "ER_DUP_ENTRY" &&
+        attempt < 4 &&
+        (!dbErr.message || dbErr.message.includes("event_tickets_code_uq"))
+      ) {
+        ticketCode = generateTicketCode(params.eventSlug);
+        continue;
+      }
+      throw err;
+    }
+  }
 
   if (params.participants && params.participants.length > 0) {
     for (let i = 0; i < params.participants.length; i += 1) {
@@ -431,96 +446,43 @@ export async function getEventTickets(
 }
 
 /**
- * Konfirmasi kehadiran tiket secara penuh (termasuk menandai seluruh anggota rombongan hadir).
+ * Konfirmasi kehadiran tiket secara penuh dan atomik (termasuk menandai seluruh anggota rombongan hadir).
  */
 export async function claimCheckin(
   ticketId: string,
   adminId: string,
 ): Promise<{ ok: boolean; message: string; checkinAt?: string }> {
-  const ticket = await queryOne<EventTicketRow>(
-    "SELECT * FROM event_tickets WHERE id = ?",
-    [ticketId],
-  );
-  if (!ticket) return { ok: false, message: "Tiket tidak ditemukan." };
-
-  const now = nowDb();
-
-  // Pastikan bila ada anggota rombongan yang belum hadir, ikut ditandai hadir
-  let markedMembers = 0;
-  try {
-    markedMembers = await execute(
-      `UPDATE ticket_participants
-          SET checkin_status = 'attended',
-              checkin_at = COALESCE(checkin_at, ?),
-              checked_in_by = COALESCE(checked_in_by, ?)
-        WHERE ticket_id = ? AND checkin_status = 'unattended'`,
-      [now, adminId, ticketId],
+  return transaction(async (tx) => {
+    const [ticket] = await tx.query<EventTicketRow>(
+      "SELECT * FROM event_tickets WHERE id = ? FOR UPDATE",
+      [ticketId],
     );
-  } catch {
-    markedMembers = 0;
-  }
+    if (!ticket) return { ok: false, message: "Tiket tidak ditemukan." };
 
-  if (ticket.checkin_status === "attended" && markedMembers === 0) {
-    return {
-      ok: false,
-      message: `Tiket sudah pernah digunakan untuk check-in pada ${ticket.checkin_at ?? "-"}.`,
-    };
-  }
+    const now = nowDb();
 
-  await execute(
-    `UPDATE event_tickets
-        SET checkin_status = 'attended',
-            checkin_at = COALESCE(checkin_at, ?),
-            checked_in_by = COALESCE(checked_in_by, ?)
-      WHERE id = ?`,
-    [now, adminId, ticketId],
-  );
+    let markedMembers = 0;
+    try {
+      markedMembers = await tx.execute(
+        `UPDATE ticket_participants
+            SET checkin_status = 'attended',
+                checkin_at = COALESCE(checkin_at, ?),
+                checked_in_by = COALESCE(checked_in_by, ?)
+          WHERE ticket_id = ? AND checkin_status = 'unattended'`,
+        [now, adminId, ticketId],
+      );
+    } catch {
+      markedMembers = 0;
+    }
 
-  const count = Math.max(1, Number(ticket.participant_count ?? 1));
-  return {
-    ok: true,
-    message:
-      count > 1
-        ? `Kehadiran seluruh rombongan (${count} peserta) berhasil dikonfirmasi.`
-        : "Kehadiran berhasil dikonfirmasi.",
-    checkinAt: now,
-  };
-}
+    if (ticket.checkin_status === "attended" && markedMembers === 0) {
+      return {
+        ok: false,
+        message: `Tiket sudah pernah digunakan untuk check-in pada ${ticket.checkin_at ?? "-"}.`,
+      };
+    }
 
-/**
- * Konfirmasi kehadiran 1 anggota tertentu pada tiket rombongan.
- * Bila seluruh anggota rombongan sudah hadir, status tiket induk otomatis menjadi 'attended'.
- */
-export async function claimParticipantCheckin(
-  ticketId: string,
-  participantId: string,
-  adminId: string,
-): Promise<{ ok: boolean; message: string; allAttended?: boolean }> {
-  const member = await queryOne<TicketParticipantRow>(
-    "SELECT * FROM ticket_participants WHERE id = ? AND ticket_id = ?",
-    [participantId, ticketId],
-  );
-  if (!member) {
-    return { ok: false, message: "Data anggota peserta tidak ditemukan pada tiket ini." };
-  }
-  if (member.checkin_status === "attended") {
-    return { ok: false, message: `${member.participant_name} sudah tercatat hadir sebelumnya.` };
-  }
-
-  const now = nowDb();
-  await execute(
-    "UPDATE ticket_participants SET checkin_status = 'attended', checkin_at = ?, checked_in_by = ? WHERE id = ?",
-    [now, adminId, participantId],
-  );
-
-  const remaining = await query<{ id: string }>(
-    "SELECT id FROM ticket_participants WHERE ticket_id = ? AND checkin_status = 'unattended' LIMIT 1",
-    [ticketId],
-  );
-
-  const allAttended = remaining.length === 0;
-  if (allAttended) {
-    await execute(
+    const updated = await tx.execute(
       `UPDATE event_tickets
           SET checkin_status = 'attended',
               checkin_at = COALESCE(checkin_at, ?),
@@ -528,19 +490,84 @@ export async function claimParticipantCheckin(
         WHERE id = ?`,
       [now, adminId, ticketId],
     );
-  }
+    if (updated === 0 && markedMembers === 0) {
+      return {
+        ok: false,
+        message: "Tiket sudah pernah digunakan untuk check-in.",
+      };
+    }
 
-  return {
-    ok: true,
-    allAttended,
-    message: allAttended
-      ? `${member.participant_name} hadir (seluruh anggota rombongan telah lengkap hadir).`
-      : `Kehadiran ${member.participant_name} berhasil dicatat.`,
-  };
+    const count = Math.max(1, Number(ticket.participant_count ?? 1));
+    return {
+      ok: true,
+      message:
+        count > 1
+          ? `Kehadiran seluruh rombongan (${count} peserta) berhasil dikonfirmasi.`
+          : "Kehadiran berhasil dikonfirmasi.",
+      checkinAt: now,
+    };
+  });
 }
 
 /**
- * Konfirmasi penukaran kupon/benefit (mendukung penukaran +1 bertahap maupun sekaligus untuk rombongan).
+ * Konfirmasi kehadiran 1 anggota tertentu pada tiket rombongan secara atomik.
+ * Bila seluruh anggota rombongan sudah hadir, status tiket induk otomatis menjadi 'attended'.
+ */
+export async function claimParticipantCheckin(
+  ticketId: string,
+  participantId: string,
+  adminId: string,
+): Promise<{ ok: boolean; message: string; allAttended?: boolean }> {
+  return transaction(async (tx) => {
+    const [member] = await tx.query<TicketParticipantRow>(
+      "SELECT * FROM ticket_participants WHERE id = ? AND ticket_id = ? FOR UPDATE",
+      [participantId, ticketId],
+    );
+    if (!member) {
+      return { ok: false, message: "Data anggota peserta tidak ditemukan pada tiket ini." };
+    }
+    if (member.checkin_status === "attended") {
+      return { ok: false, message: `${member.participant_name} sudah tercatat hadir sebelumnya.` };
+    }
+
+    const now = nowDb();
+    const affected = await tx.execute(
+      "UPDATE ticket_participants SET checkin_status = 'attended', checkin_at = ?, checked_in_by = ? WHERE id = ? AND checkin_status = 'unattended'",
+      [now, adminId, participantId],
+    );
+    if (affected === 0) {
+      return { ok: false, message: `${member.participant_name} sudah tercatat hadir sebelumnya.` };
+    }
+
+    const remaining = await tx.query<{ id: string }>(
+      "SELECT id FROM ticket_participants WHERE ticket_id = ? AND checkin_status = 'unattended' LIMIT 1",
+      [ticketId],
+    );
+
+    const allAttended = remaining.length === 0;
+    if (allAttended) {
+      await tx.execute(
+        `UPDATE event_tickets
+            SET checkin_status = 'attended',
+                checkin_at = COALESCE(checkin_at, ?),
+                checked_in_by = COALESCE(checked_in_by, ?)
+          WHERE id = ?`,
+        [now, adminId, ticketId],
+      );
+    }
+
+    return {
+      ok: true,
+      allAttended,
+      message: allAttended
+        ? `${member.participant_name} hadir (seluruh anggota rombongan telah lengkap hadir).`
+        : `Kehadiran ${member.participant_name} berhasil dicatat.`,
+    };
+  });
+}
+
+/**
+ * Konfirmasi penukaran kupon/benefit secara atomik (anti-double-claim lintas perangkat).
  */
 export async function claimBenefit(
   ticketId: string,
@@ -548,83 +575,119 @@ export async function claimBenefit(
   adminId: string,
   qty: number | "all" = 1,
 ): Promise<{ ok: boolean; message: string; claimedAt?: string; claimedQty?: number; totalQty?: number }> {
-  const benefit = await queryOne<TicketBenefitRow>(
-    "SELECT * FROM ticket_benefits WHERE ticket_id = ? AND benefit_key = ?",
-    [ticketId, benefitKey.trim().toLowerCase()],
-  );
-  if (!benefit) return { ok: false, message: `Kupon "${benefitKey}" tidak ditemukan pada tiket ini.` };
+  return transaction(async (tx) => {
+    const [benefit] = await tx.query<TicketBenefitRow>(
+      "SELECT * FROM ticket_benefits WHERE ticket_id = ? AND benefit_key = ? FOR UPDATE",
+      [ticketId, benefitKey.trim().toLowerCase()],
+    );
+    if (!benefit) {
+      return { ok: false, message: `Kupon "${benefitKey}" tidak ditemukan pada tiket ini.` };
+    }
 
-  const totalQty = Math.max(1, Number(benefit.total_qty ?? 1));
-  const currentClaimed =
-    benefit.status === "claimed" && !benefit.claimed_qty
-      ? totalQty
-      : Math.min(totalQty, Math.max(0, Number(benefit.claimed_qty ?? 0)));
-  const remaining = totalQty - currentClaimed;
+    const totalQty = Math.max(1, Number(benefit.total_qty ?? 1));
+    const rawClaimed = Number(benefit.claimed_qty ?? 0);
+    const currentClaimed =
+      benefit.status === "claimed" && !rawClaimed
+        ? totalQty
+        : Math.min(totalQty, Math.max(0, rawClaimed));
+    const remaining = totalQty - currentClaimed;
 
-  if (remaining <= 0 || benefit.status === "claimed") {
+    if (remaining <= 0 || benefit.status === "claimed") {
+      return {
+        ok: false,
+        message: `Kupon "${benefit.benefit_name}" sudah habis ditukarkan (${totalQty}/${totalQty}).`,
+      };
+    }
+
+    const step = qty === "all" ? remaining : Math.min(remaining, Math.max(1, Math.floor(qty)));
+    const nextClaimed = currentClaimed + step;
+    const nextStatus = nextClaimed >= totalQty ? "claimed" : "unclaimed";
+    const now = nowDb();
+
+    const affected = await tx.execute(
+      `UPDATE ticket_benefits
+          SET claimed_qty = ?, status = ?, claimed_at = ?, claimed_by = ?
+        WHERE id = ? AND status = 'unclaimed' AND claimed_qty = ?`,
+      [nextClaimed, nextStatus, now, adminId, benefit.id, rawClaimed],
+    );
+    if (affected === 0) {
+      return {
+        ok: false,
+        message: `Kupon "${benefit.benefit_name}" baru saja ditukar di perangkat lain. Periksa status terbaru.`,
+      };
+    }
+
     return {
-      ok: false,
-      message: `Kupon "${benefit.benefit_name}" sudah habis ditukarkan (${totalQty}/${totalQty}).`,
+      ok: true,
+      claimedAt: now,
+      claimedQty: nextClaimed,
+      totalQty,
+      message:
+        totalQty > 1
+          ? `Kupon "${benefit.benefit_name}" berhasil ditukar (+${step}, terpakai ${nextClaimed}/${totalQty}).`
+          : `Kupon "${benefit.benefit_name}" berhasil ditukarkan.`,
     };
-  }
-
-  const step = qty === "all" ? remaining : Math.min(remaining, Math.max(1, Math.floor(qty)));
-  const nextClaimed = currentClaimed + step;
-  const nextStatus = nextClaimed >= totalQty ? "claimed" : "unclaimed";
-  const now = nowDb();
-
-  await execute(
-    `UPDATE ticket_benefits
-        SET claimed_qty = ?, status = ?, claimed_at = ?, claimed_by = ?
-      WHERE id = ?`,
-    [nextClaimed, nextStatus, now, adminId, benefit.id],
-  );
-
-  return {
-    ok: true,
-    claimedAt: now,
-    claimedQty: nextClaimed,
-    totalQty,
-    message:
-      totalQty > 1
-        ? `Kupon "${benefit.benefit_name}" berhasil ditukar (+${step}, terpakai ${nextClaimed}/${totalQty}).`
-        : `Kupon "${benefit.benefit_name}" berhasil ditukarkan.`,
-  };
+  });
 }
 
 /**
- * Konfirmasi sekaligus: Kehadiran penuh (termasuk seluruh anggota rombongan) + seluruh sisa kupon.
+ * Konfirmasi sekaligus secara atomik: Kehadiran penuh (termasuk seluruh anggota rombongan) + seluruh sisa kupon.
+ * Mengembalikan `changed: true` HANYA bila ada minimal 1 status yang baru berubah (anti-double-scan all_in_one).
  */
 export async function claimAll(
   ticketId: string,
   adminId: string,
-): Promise<{ ok: boolean; message: string }> {
-  const now = nowDb();
-  await execute(
-    "UPDATE event_tickets SET checkin_status = 'attended', checkin_at = COALESCE(checkin_at, ?), checked_in_by = COALESCE(checked_in_by, ?) WHERE id = ?",
-    [now, adminId, ticketId],
-  );
-  try {
-    await execute(
-      `UPDATE ticket_participants
+): Promise<{ ok: boolean; changed: boolean; message: string }> {
+  return transaction(async (tx) => {
+    const [ticket] = await tx.query<Pick<EventTicketRow, "id" | "checkin_status">>(
+      "SELECT id, checkin_status FROM event_tickets WHERE id = ? FOR UPDATE",
+      [ticketId],
+    );
+    if (!ticket) {
+      return { ok: false, changed: false, message: "Tiket tidak ditemukan." };
+    }
+
+    const now = nowDb();
+    const ticketUpdated = await tx.execute(
+      `UPDATE event_tickets
           SET checkin_status = 'attended',
               checkin_at = COALESCE(checkin_at, ?),
               checked_in_by = COALESCE(checked_in_by, ?)
-        WHERE ticket_id = ? AND checkin_status = 'unattended'`,
+        WHERE id = ? AND checkin_status = 'unattended'`,
       [now, adminId, ticketId],
     );
-  } catch {
-    // Abaikan bila tabel belum dimigrasi
-  }
-  await execute(
-    `UPDATE ticket_benefits
-        SET claimed_qty = COALESCE(total_qty, 1),
-            status = 'claimed',
-            claimed_at = COALESCE(claimed_at, ?),
-            claimed_by = COALESCE(claimed_by, ?)
-      WHERE ticket_id = ? AND status = 'unclaimed'`,
-    [now, adminId, ticketId],
-  );
 
-  return { ok: true, message: "Kehadiran dan semua kupon berhasil dikonfirmasi sekaligus." };
+    let membersUpdated = 0;
+    try {
+      membersUpdated = await tx.execute(
+        `UPDATE ticket_participants
+            SET checkin_status = 'attended',
+                checkin_at = COALESCE(checkin_at, ?),
+                checked_in_by = COALESCE(checked_in_by, ?)
+          WHERE ticket_id = ? AND checkin_status = 'unattended'`,
+        [now, adminId, ticketId],
+      );
+    } catch {
+      membersUpdated = 0;
+    }
+
+    const benefitsUpdated = await tx.execute(
+      `UPDATE ticket_benefits
+          SET claimed_qty = COALESCE(total_qty, 1),
+              status = 'claimed',
+              claimed_at = COALESCE(claimed_at, ?),
+              claimed_by = COALESCE(claimed_by, ?)
+        WHERE ticket_id = ? AND (status = 'unclaimed' OR claimed_qty < COALESCE(total_qty, 1))`,
+      [now, adminId, ticketId],
+    );
+
+    const changed = ticketUpdated > 0 || membersUpdated > 0 || benefitsUpdated > 0;
+    return {
+      ok: true,
+      changed,
+      message: changed
+        ? "Kehadiran dan semua kupon berhasil dikonfirmasi sekaligus."
+        : "Tiket ini sudah check-in lengkap dan semua kupon telah ditukar sebelumnya.",
+    };
+  });
 }

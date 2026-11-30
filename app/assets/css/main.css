@@ -171,21 +171,23 @@
 
 /*
  * Kartu yang seluruh permukaannya adalah tautan (pola `after:absolute after:inset-0`).
- * Hover hanya menebalkan tepi & bayangan - tanpa melompat naik; ditekan sedikit mengecil.
+ * Hover mengangkat halus 2px dengan kurva pegas lembut; ditekan sedikit mengecil.
  */
 @utility card-interactive {
-  transition-property: border-color, box-shadow, scale;
-  transition-duration: 200ms;
-  transition-timing-function: var(--ease-out);
+  transition-property: border-color, box-shadow, scale, translate;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   @media (hover: hover) {
     &:hover {
       border-color: var(--color-navy-300);
       box-shadow: var(--shadow-lift);
+      translate: 0 -2px;
     }
   }
   &:active,
   &:has(a:active, button:active) {
     scale: 0.985;
+    translate: 0 0;
   }
 }
 
@@ -195,6 +197,132 @@
   &::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* Carousel kategori: centering murni CSS berbasis container query agar nol pergeseran saat SSR/refresh. */
+.kategori-carousel-viewport {
+  container-type: inline-size;
+}
+.kategori-carousel-track {
+  --carousel-card-w: min(72cqi, 280px);
+  --carousel-gap: 12px;
+  gap: var(--carousel-gap);
+}
+@container (min-width: 640px) {
+  .kategori-carousel-track {
+    --carousel-card-w: 340px;
+    --carousel-gap: 24px;
+  }
+}
+
+/* Sistem gerak kinetik terpadu: laci grid mulus, muncul beruntun, dan pil terbang 2D. */
+.kinetic-drawer {
+  display: grid;
+  transition:
+    grid-template-rows 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
+}
+.kinetic-drawer[data-open="false"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+.kinetic-drawer[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+.kinetic-drawer-inner {
+  overflow: hidden;
+}
+
+.kinetic-cascade-item {
+  transition:
+    opacity 240ms ease,
+    transform 340ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 180ms ease;
+}
+.kinetic-drawer[data-open="false"] .kinetic-cascade-item {
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
+  transition-delay: 0ms !important;
+}
+.kinetic-drawer[data-open="true"] .kinetic-cascade-item {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.kinetic-flying-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  border-radius: 9999px;
+  will-change: transform, width, height;
+  transition:
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+.kinetic-ghost-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  border-radius: 9999px;
+  will-change: transform, width, height, opacity;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+/* Tata letak adaptif FilterKegiatanBar tanpa scroll horizontal di semua ukuran layar. */
+.filter-bar-shell {
+  container-type: inline-size;
+}
+.filter-cat-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+@container (min-width: 900px) {
+  .filter-cat-flow {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 2px;
+  }
+}
+.filter-status-flow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+@container (min-width: 500px) {
+  .filter-status-flow {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+}
+
+/* Transisi antar halaman yang ringan dan cepat. */
+.rohkris-page-enter-active,
+.rohkris-page-leave-active {
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rohkris-page-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.rohkris-page-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 
 /*
@@ -214,6 +342,10 @@
   }
   .animate-shimmer {
     animation: none !important;
+  }
+  .rohkris-page-enter-from,
+  .rohkris-page-leave-to {
+    transform: none !important;
   }
 }
 
@@ -289,6 +421,7 @@ body {
   font-size: 1.0625rem;
   line-height: 1.8;
   color: var(--color-navy-700);
+  overflow-wrap: break-word;
 }
 .prose-rohkris > * + * {
   margin-top: 1.15rem;
@@ -356,13 +489,16 @@ body {
   margin: 2.5rem 0;
 }
 .prose-rohkris table {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.9375rem;
   border: 1px solid var(--color-navy-100);
   border-radius: 1rem;
-  overflow: hidden;
 }
 .prose-rohkris th,
 .prose-rohkris td {
@@ -377,6 +513,17 @@ body {
   background-color: var(--color-navy-50);
   font-weight: 600;
   color: var(--color-navy-900);
+}
+.prose-rohkris pre {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 1rem;
+  background-color: var(--color-navy-50);
+  padding: 1rem;
+}
+.prose-rohkris pre code {
+  background-color: transparent;
+  padding: 0;
 }
 .prose-rohkris code {
   background-color: var(--color-navy-50);

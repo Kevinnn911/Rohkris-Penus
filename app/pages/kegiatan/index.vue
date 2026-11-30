@@ -1,24 +1,18 @@
 <!-- File: app/pages/kegiatan/index.vue -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 
-import { EVENT_CATEGORIES, type EventWithForm } from "#shared/types/db";
+import type { EventWithForm } from "#shared/types/db";
 
 type PublicEventsResponse = {
   configured: boolean;
   failed: boolean;
+  nowIso?: string;
   events: EventWithForm[];
   totalPublished: number;
   kategori: string;
   status: string;
 };
-
-const STATUS_FILTERS = [
-  { value: "semua", label: "Semua" },
-  { value: "mendatang", label: "Mendatang" },
-  { value: "pendaftaran", label: "Pendaftaran Dibuka" },
-  { value: "arsip", label: "Arsip" },
-] as const;
 
 const PAGE_DESCRIPTION =
   "Daftar seluruh kegiatan Rohani Kristen SMK PLUS PELITA NUSANTARA: Natal, Paskah, ibadah rutin, persekutuan, retreat, pelayanan, dan aksi sosial.";
@@ -55,7 +49,21 @@ const statusAktif = computed(() =>
     : "semua",
 );
 
-const { data } = await useAsyncData<PublicEventsResponse>(
+const kataKunci = ref(
+  typeof route.query.q === "string" ? route.query.q.trim() : "",
+);
+
+watch(
+  () => route.query.q,
+  (val) => {
+    const next = typeof val === "string" ? val.trim() : "";
+    if (next !== kataKunci.value) {
+      kataKunci.value = next;
+    }
+  },
+);
+
+const { data, error, pending, refresh } = await useAsyncData<PublicEventsResponse>(
   () => `public-events-${kategoriAktif.value}-${statusAktif.value}`,
   () =>
     $fetch<PublicEventsResponse>("/api/public/events", {
@@ -69,6 +77,7 @@ const { data } = await useAsyncData<PublicEventsResponse>(
     default: () => ({
       configured: true,
       failed: false,
+      nowIso: undefined,
       events: [],
       totalPublished: 0,
       kategori: "semua",
@@ -78,32 +87,28 @@ const { data } = await useAsyncData<PublicEventsResponse>(
 );
 
 const configured = computed(() => data.value?.configured ?? true);
-const failed = computed(() => data.value?.failed ?? false);
-const hasil = computed(() => data.value?.events ?? []);
+const failed = computed(() => Boolean(error.value) || (data.value?.failed ?? false));
+const nowIso = computed(() => data.value?.nowIso);
+const hasilServer = computed(() => data.value?.events ?? []);
 const totalPublished = computed(() => data.value?.totalPublished ?? 0);
-const adaFilter = computed(
-  () => kategoriAktif.value !== "semua" || statusAktif.value !== "semua",
-);
-const categoryChips = ["semua", ...EVENT_CATEGORIES] as const;
 
-function hrefDengan(patch: { kategori?: string; status?: string }): string {
-  const next = new URLSearchParams();
-  const kategori = patch.kategori ?? kategoriAktif.value;
-  const status = patch.status ?? statusAktif.value;
-  if (kategori !== "semua") next.set("kategori", kategori);
-  if (status !== "semua") next.set("status", status);
-  const query = next.toString();
-  return query ? `/kegiatan?${query}` : "/kegiatan";
-}
+const hasil = computed(() => {
+  const q = kataKunci.value.trim().toLowerCase();
+  if (!q) return hasilServer.value;
+  return hasilServer.value.filter((item) => {
+    const haystack = [item.title, item.summary, item.location, item.category]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+});
 
-function chipClasses(active: boolean, extraClass?: string): string {
-  return cn(
-    "pressable inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm",
-    active
-      ? "bg-gold-300 font-medium text-navy-950"
-      : "bg-white text-navy-700 ring-1 ring-inset ring-navy-200 hover:bg-navy-50 hover:text-navy-950",
-    extraClass,
-  );
+async function resetSemuaFilter() {
+  kataKunci.value = "";
+  if (kategoriAktif.value !== "semua" || statusAktif.value !== "semua") {
+    await navigateTo("/kegiatan");
+  }
 }
 </script>
 
@@ -115,95 +120,40 @@ function chipClasses(active: boolean, extraClass?: string): string {
       description="Telusuri kegiatan yang akan datang maupun yang sudah terlaksana. Klik kartu untuk membaca detail dan cara mendaftar."
     />
 
-    <!-- Toolbar filter melayang di tepi bawah header -->
-    <div class="relative z-10 mx-auto -mt-8 max-w-6xl px-4 sm:-mt-10 sm:px-8">
-      <div class="rounded-bar bg-white p-4 shadow-float sm:p-6">
-        <div class="flex flex-wrap items-center justify-between gap-3 px-1 pb-4">
-          <p class="inline-flex items-center gap-3 text-sm font-medium text-navy-950">
-            <span class="grid size-11 place-items-center rounded-full bg-navy-100">
-              <UiIcon name="filter" class="size-[1.1rem]" />
-            </span>
-            Saring kegiatan
-          </p>
-          <NuxtLink
-            v-if="adaFilter"
-            to="/kegiatan"
-            class="pressable inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-navy-700 hover:bg-navy-50 hover:text-navy-950"
-          >
-            <UiIcon name="close" class="size-4" />
-            Atur ulang
-          </NuxtLink>
-        </div>
-
-        <div class="space-y-5 border-t border-navy-100 pt-5">
-          <!-- Filter kategori -->
-          <section
-            aria-labelledby="filter-kategori"
-            class="grid gap-3 md:grid-cols-[7.5rem_1fr] md:items-start"
-          >
-            <h2 id="filter-kategori" class="px-1 pt-2.5 text-base font-semibold text-navy-950">
-              Kategori
-            </h2>
-            <ul class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-              <li v-for="kategori in categoryChips" :key="kategori" class="shrink-0">
-                <NuxtLink
-                  :to="hrefDengan({ kategori })"
-                  :aria-current="kategori === kategoriAktif ? 'true' : undefined"
-                  :class="chipClasses(kategori === kategoriAktif, 'capitalize')"
-                >
-                  <UiIcon
-                    :name="kategori === 'semua' ? 'grid' : getCategoryInfo(kategori).icon"
-                    class="size-4"
-                    :stroke-width="1.6"
-                  />
-                  {{ kategori === "semua" ? "Semua Kategori" : kategori }}
-                </NuxtLink>
-              </li>
-            </ul>
-          </section>
-
-          <!-- Filter status -->
-          <section
-            aria-labelledby="filter-status"
-            class="grid gap-3 md:grid-cols-[7.5rem_1fr] md:items-start"
-          >
-            <h2 id="filter-status" class="px-1 pt-2.5 text-base font-semibold text-navy-950">
-              Status
-            </h2>
-            <ul class="flex flex-wrap gap-2">
-              <li v-for="item in STATUS_FILTERS" :key="item.value" class="shrink-0">
-                <NuxtLink
-                  :to="hrefDengan({ status: item.value })"
-                  :aria-current="item.value === statusAktif ? 'true' : undefined"
-                  :class="chipClasses(item.value === statusAktif)"
-                >
-                  {{ item.label }}
-                </NuxtLink>
-              </li>
-            </ul>
-          </section>
-        </div>
-      </div>
-    </div>
+    <!-- Bilah filter 1-tombol + pencarian cepat di tengah dengan laci beruntun & pil terbang 2D -->
+    <SiteFilterKegiatanBar
+      v-model:kata-kunci="kataKunci"
+      :kategori-aktif="kategoriAktif"
+      :status-aktif="statusAktif"
+      :total-hasil="hasil.length"
+      @reset="resetSemuaFilter"
+    />
 
     <div class="mx-auto max-w-7xl space-y-10 px-4 pb-8 pt-14 sm:px-8 sm:pt-16">
       <UiSetupNotice v-if="!configured" />
 
       <div>
-        <UiErrorState v-if="failed" />
+        <UiCardGridSkeleton v-if="pending" :count="6" />
+        <UiErrorState v-else-if="failed">
+          <template #action>
+            <UiButton variant="secondary" @click="refresh()">
+              Coba lagi
+            </UiButton>
+          </template>
+        </UiErrorState>
         <UiEmptyState
           v-else-if="hasil.length === 0"
           title="Tidak ada kegiatan yang cocok"
           :description="
             totalPublished === 0
               ? 'Belum ada kegiatan yang diterbitkan. Silakan kembali lagi nanti.'
-              : 'Coba ubah filter kategori atau status untuk melihat kegiatan lainnya.'
+              : 'Coba ubah kata kunci pencarian, kategori, atau status untuk melihat kegiatan lainnya.'
           "
         >
           <template v-if="totalPublished > 0" #action>
-            <UiButtonLink href="/kegiatan" variant="secondary">
+            <UiButton variant="secondary" @click="resetSemuaFilter">
               Hapus filter
-            </UiButtonLink>
+            </UiButton>
           </template>
         </UiEmptyState>
         <template v-else>
@@ -215,10 +165,14 @@ function chipClasses(active: boolean, extraClass?: string): string {
               Menampilkan
               <span class="font-semibold text-navy-950">{{ hasil.length }}</span> kegiatan{{
                 kategoriAktif !== "semua" ? ` kategori ${kategoriAktif}` : ""
-              }}.
+              }}{{ kataKunci.trim() ? ` untuk "${kataKunci.trim()}"` : "" }}.
             </p>
           </div>
-          <SiteEventCardGrid :events="hasil" />
+          <SiteEventCardGrid
+            :key="`${kategoriAktif}-${statusAktif}`"
+            :events="hasil"
+            :now-iso="nowIso"
+          />
         </template>
       </div>
     </div>

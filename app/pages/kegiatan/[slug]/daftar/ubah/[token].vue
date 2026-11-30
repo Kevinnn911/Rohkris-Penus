@@ -35,9 +35,14 @@ const { data, error } = await useAsyncData<PublicEditFormResponse>(
 );
 
 if (error.value || !data.value) {
+  const errObj = error.value as { statusCode?: number; status?: number } | null;
+  const errCode = errObj?.statusCode ?? errObj?.status ?? 404;
   throw createError({
-    statusCode: 404,
-    statusMessage: "Tautan ubah jawaban tidak ditemukan",
+    statusCode: errCode === 404 ? 404 : 503,
+    statusMessage:
+      errCode === 404
+        ? "Tautan ubah jawaban tidak ditemukan"
+        : "Gagal memuat data jawaban. Silakan coba lagi.",
     fatal: true,
   });
 }

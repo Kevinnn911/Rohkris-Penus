@@ -253,10 +253,30 @@ export function builderReducer(
           ),
         })),
       );
-    case "removeItem":
-      return ganti(
-        ubahBagian(def, action.at.section, (s) => ({ ...s, items: s.items.filter((_, i) => i !== action.at.item) })),
-      );
+    case "removeItem": {
+      const removed = def.sections[action.at.section]?.items[action.at.item];
+      const nextDef = ubahBagian(def, action.at.section, (s) => ({
+        ...s,
+        items: s.items.filter((_, i) => i !== action.at.item),
+      }));
+      if (!removed) return ganti(nextDef);
+      const nextSettings: FormSettings = {
+        ...state.settings,
+        ticketNameQuestionId:
+          state.settings.ticketNameQuestionId === removed.id
+            ? null
+            : state.settings.ticketNameQuestionId,
+        collectiveRepPhoneQuestionId:
+          state.settings.collectiveRepPhoneQuestionId === removed.id
+            ? null
+            : state.settings.collectiveRepPhoneQuestionId,
+        collectiveParticipantsQuestionId:
+          state.settings.collectiveParticipantsQuestionId === removed.id
+            ? null
+            : state.settings.collectiveParticipantsQuestionId,
+      };
+      return { ...state, definition: nextDef, settings: nextSettings, dirty: true };
+    }
     case "duplicateItem":
       return ganti(
         ubahBagian(def, action.at.section, (s) => {

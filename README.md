@@ -10,6 +10,11 @@ Website dibangun dengan **Nuxt 4 (Vue 3 + Nitro + TypeScript + Tailwind CSS v4)*
 dan **MySQL**, dirancang untuk berjalan mandiri di **VPS Linux** (Node.js
 `>=20.19.0`, PM2 / systemd, dan Nginx reverse proxy).
 
+> **Panduan lengkap deploy VPS dari nol (siap serah terima ke tim server/DevOps):**
+> Lihat **[DEPLOY_VPS.md](./DEPLOY_VPS.md)** untuk langkah step-by-step instalasi
+> Node.js 20, Swap, UFW, MySQL, `.env`, PM2, Nginx + SSL Certbot, Backup Cron,
+> dan Troubleshooting.
+
 ---
 
 ### Daftar Isi
@@ -54,10 +59,10 @@ cp .env.example .env.local     # lalu isi koneksi database & ADMIN_SECRET_KEY
 npm run dev
 ```
 
-Server pengembangan berjalan di `http://localhost:3001`. Panel admin dapat dibuka
+Server pengembangan berjalan di `http://localhost:3000`. Panel admin dapat dibuka
 melalui gerbang rahasia:
-`http://localhost:3001/admin/gate/<ADMIN_SECRET_KEY>` (atau
-`http://localhost:3001/admin/login?key=<ADMIN_SECRET_KEY>`).
+`http://localhost:3000/admin/gate/<ADMIN_SECRET_KEY>` (atau
+`http://localhost:3000/admin/login?key=<ADMIN_SECRET_KEY>`).
 
 Untuk MySQL lokal di Windows bisa memakai **Laragon** atau **XAMPP**.
 
@@ -65,7 +70,7 @@ Perintah yang tersedia:
 
 | Perintah | Kegunaan |
 |---|---|
-| `npm run dev` | Menjalankan server pengembangan Nuxt 4 (port `3001`) |
+| `npm run dev` | Menjalankan server pengembangan Nuxt 4 (port `3000`) |
 | `npm run build` | Build produksi Nitro `node-server` (menghasilkan `.output/server/index.mjs`) |
 | `npm start` | Menjalankan hasil build produksi (`node --env-file-if-exists=.env --env-file-if-exists=.env.local .output/server/index.mjs`) |
 | `npm run preview` | Alias menjalankan hasil build produksi dengan pemuatan otomatis `.env` & `.env.local` |
@@ -212,11 +217,37 @@ Nginx reverse proxy dengan HTTPS.
 7. **Konfigurasi Nginx Reverse Proxy:**
    Buat berkas `/etc/nginx/sites-available/rohkris`:
    ```nginx
+   # Batas laju tingkat Nginx (taruh di blok http {} /etc/nginx/nginx.conf):
+   # limit_req_zone $binary_remote_addr zone=rohkris_gate:10m rate=10r/m;
+   # limit_req_zone $binary_remote_addr zone=rohkris_png:10m rate=60r/m;
+
+   # Tolak permintaan ber-Host tidak dikenal (anti Host-header poisoning)
+   server {
+       listen 80 default_server;
+       listen [::]:80 default_server;
+       server_name _;
+       return 444;
+   }
+
    server {
        listen 80;
        server_name rohkrissmkpluspnb.biz.id www.rohkrissmkpluspnb.biz.id;
 
        client_max_body_size 10m;
+       server_tokens off;
+
+       # Aktifkan HSTS pada blok listen 443 ssl setelah Certbot terpasang:
+       # add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+       location /admin/gate/ {
+           # limit_req zone=rohkris_gate burst=5 nodelay;
+           proxy_pass http://127.0.0.1:3000;
+           proxy_http_version 1.1;
+           proxy_set_header Host $host;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
 
        location / {
            proxy_pass http://127.0.0.1:3000;
@@ -225,7 +256,6 @@ Nginx reverse proxy dengan HTTPS.
            proxy_set_header X-Real-IP $remote_addr;
            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
            proxy_set_header X-Forwarded-Proto $scheme;
-           proxy_set_header X-Forwarded-Host $host;
            proxy_set_header Upgrade $http_upgrade;
            proxy_set_header Connection "upgrade";
        }
@@ -337,7 +367,12 @@ Semua data ada di VPS Anda, jadi **backup rutin wajib dijadwalkan**:
 | `UPLOAD_DIR` | Server | Disarankan | Folder foto unggahan, di luar folder aplikasi (`/var/lib/rohkris/uploads`) |
 | `NUXT_PUBLIC_SITE_URL` | Publik | Disarankan | Domain produksi untuk SEO, Open Graph & sitemap (kompatibel mundur dengan `NEXT_PUBLIC_SITE_URL` dan `SITE_URL`) |
 | `NODE_ENV` | Server | Ya (produksi) | `production`, mengaktifkan cookie `Secure` |
-| `ADMIN_SECRET_KEY` | **RAHASIA** | Ya | Kunci gerbang panel admin; juga menandatangani token anti-spam formulir & HMAC QR E-Tiket |
+| `DB_POOL_LIMIT` | Server | Tidak | Jumlah koneksi pool MySQL (bawaan `20`, rentang `5`-`50`) |
+| `ADMIN_SECRET_KEY` | **RAHASIA** | Ya | Kunci gerbang panel admin (`/admin/gate/<key>`) |
+| `TICKET_SIGNING_SECRET` | **RAHASIA** | Disarankan | Kunci HMAC khusus QR & tautan E-Tiket (terpisah dari kunci gerbang admin; fallback terderivasi bila kosong) |
+| `TICKET_SIGNING_SECRET_PREVIOUS` | **RAHASIA** | Tidak | Kunci lama saat rotasi `TICKET_SIGNING_SECRET` agar tiket yang sudah terbit tetap sah |
+| `FORM_TOKEN_SECRET` | **RAHASIA** | Disarankan | Kunci khusus token anti-spam formulir (terpisah dari kunci gerbang admin) |
+| `FORM_RATE_LIMIT_SUBMIT_PER_IP` | Server | Tidak | Batas kiriman formulir per IP per 10 menit (bawaan `350` untuk NAT Wi-Fi sekolah) |
 | `FORM_UPLOAD_DIR` | Server | Disarankan | Folder **privat** berkas unggahan peserta formulir internal. Harus di luar folder aplikasi dan **tidak boleh** berada di dalam `UPLOAD_DIR` (aplikasi menolak bekerja bila bertumpuk) |
 | `MAIL_FROM` | Server | Untuk email | Pengirim email konfirmasi, mis. `Rohkris <noreply@domainanda.sch.id>` |
 | `MAIL_TRANSPORT` | Server | Tidak | `smtp` (bawaan) atau `sendmail` (pakai `/usr/sbin/sendmail` Linux) |

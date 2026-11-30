@@ -20,7 +20,8 @@ import { getSiteSettings } from "~~/server/utils/data/public";
 import { execute, newId, nowDb, queryOne, transaction } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
 import { isEmailConfigured, sendEmail } from "~~/server/utils/email/mailer";
-import { getAdminSecretKey, getSiteUrl, isDatabaseConfigured } from "~~/server/utils/env";
+import { getFormTokenSecret, getSiteUrl, isDatabaseConfigured } from "~~/server/utils/env";
+import { enqueueConfirmationEmailJob } from "~~/server/utils/forms/email-queue";
 import { buildConfirmationEmail } from "~~/server/utils/forms/email-template";
 import { detectFileType, sanitizeOriginalName } from "~~/server/utils/forms/files";
 import {
@@ -145,11 +146,12 @@ type BerkasMasuk = { questionId: string; name: string; bytes: Uint8Array; mime: 
 async function bacaBerkas(
   formData: FormData,
   definition: FormDefinition,
+  existingBytes = 0,
 ): Promise<{ files: BerkasMasuk[]; counts: Record<string, number>; errors: Record<string, string> }> {
   const files: BerkasMasuk[] = [];
   const counts: Record<string, number> = {};
   const errors: Record<string, string> = {};
-  let total = 0;
+  let total = Math.max(0, existingBytes);
 
   const pertanyaanBerkas = allQuestions(definition).filter((q): q is FileUploadQuestion => q.kind === "file_upload");
   for (const q of pertanyaanBerkas) {
@@ -246,6 +248,103 @@ export async function buildTicketPayloadsFromDb(
 }
 
 const EMAIL_SEND_TIMEOUT_MS = 18_000;
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+// Mutex serial per formId di memori proses agar lonjakan pendaftar serentak
+// tidak menyita seluruh koneksi pool MySQL hanya untuk menunggu SELECT ... FOR UPDATE.
+const formWriteLocks = new Map<string, Promise<unknown>>();
+
+async function withFormWriteLock<T>(formId: string, fn: () => Promise<T>): Promise<T> {
+  const previous = formWriteLocks.get(formId) ?? Promise.resolve();
+  let releaseCurrent: () => void = () => undefined;
+  const current = new Promise<void>((resolve) => {
+    releaseCurrent = resolve;
+  });
+  const chained = previous.then(() => current);
+  formWriteLocks.set(formId, chained);
+
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    releaseCurrent();
+    if (formWriteLocks.get(formId) === chained) {
+      formWriteLocks.delete(formId);
+    }
+  }
+}
+
+function sanitizeIdempotencyKey(raw: FormDataEntryValue | null): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return IDEMPOTENCY_KEY_RE.test(trimmed) ? trimmed : null;
+}
+
+async function buildIdempotentResult(params: {
+  existing: {
+    id: string;
+    answers: string;
+    respondent_email: string | null;
+    email_status: string;
+  };
+  event: EventRow;
+  form: EventFormRow;
+  definition: FormDefinition;
+}): Promise<KirimFormulirResult> {
+  const { existing, event, form, definition } = params;
+  let parsedAnswers: StoredAnswers = {};
+  try {
+    parsedAnswers = JSON.parse(existing.answers) as StoredAnswers;
+  } catch {
+    parsedAnswers = {};
+  }
+
+  const isTicketEnabled =
+    form.ticket_enabled === undefined || form.ticket_enabled === null
+      ? true
+      : Boolean(form.ticket_enabled);
+
+  let ticketPayloads: TicketPayload[] = [];
+  if (isTicketEnabled) {
+    try {
+      const dbTickets = await getTicketsByResponseId(existing.id);
+      ticketPayloads = await buildTicketPayloadsFromDb(
+        dbTickets,
+        event,
+        parsedAnswers,
+        definition,
+        existing.respondent_email,
+      );
+    } catch (qrErr) {
+      console.error("Gagal menyiapkan payload tiket idempoten:", (qrErr as Error).message);
+    }
+  }
+
+  const primaryTicket = ticketPayloads[0] ?? null;
+  const publicTicketUrl = primaryTicket
+    ? buildPublicTicketUrl(getSiteUrl(), primaryTicket.ticketCode, {
+        responseId: existing.id,
+        includeGroupAll: ticketPayloads.length > 1,
+      })
+    : null;
+
+  const whatsappInvite = resolveWhatsappInvite({
+    enabled: form.whatsapp_enabled,
+    url: form.whatsapp_url,
+    message: form.whatsapp_message,
+  });
+
+  return {
+    ok: true,
+    message: form.confirmation_message || "Jawaban Anda sudah kami terima. Terima kasih!",
+    editPath: null,
+    emailQueued: existing.email_status === "pending" || existing.email_status === "sent",
+    ticket: primaryTicket,
+    tickets: ticketPayloads,
+    publicTicketUrl,
+    whatsappInvite,
+  };
+}
 
 async function sendEmailWithTimeout(
   payload: Parameters<typeof sendEmail>[0],
@@ -285,6 +384,14 @@ async function kirimEmailKonfirmasiLangsung(opts: {
 }): Promise<boolean> {
   let terkirim = false;
   try {
+    if (await isRateLimited(opts.formId, "email", opts.ip)) {
+      console.warn(`Batas laju email terlampaui untuk form ${opts.formId} dari IP ${opts.ip}.`);
+      await execute("UPDATE form_responses SET email_status = 'failed' WHERE id = ?", [
+        opts.responseId,
+      ]).catch(() => undefined);
+      return true;
+    }
+
     const settings = await getSiteSettings();
     const siteUrl = getSiteUrl();
     const eventDate =
@@ -390,9 +497,9 @@ export async function submitPublicForm(
   if (!ctx) return { ok: false, message: "Formulir tidak ditemukan." };
   const { event, form, definition } = ctx;
 
-  const secret = getAdminSecretKey();
+  const secret = getFormTokenSecret();
   if (!secret) {
-    console.error("ADMIN_SECRET_KEY belum diisi - formulir internal tidak bisa menerima kiriman.");
+    console.error("FORM_TOKEN_SECRET / ADMIN_SECRET_KEY belum diisi - formulir internal tidak bisa menerima kiriman.");
     return { ok: false, message: "Formulir sedang tidak dapat menerima kiriman. Hubungi pengurus." };
   }
 
@@ -412,6 +519,23 @@ export async function submitPublicForm(
   }
 
   const ip = getFormClientIp(eventObj);
+  const idempotencyKey = sanitizeIdempotencyKey(formData.get("idempotencyKey"));
+
+  if (idempotencyKey) {
+    const existingByIdem = await queryOne<{
+      id: string;
+      answers: string;
+      respondent_email: string | null;
+      email_status: string;
+    }>(
+      "SELECT id, answers, respondent_email, email_status FROM form_responses WHERE form_id = ? AND idempotency_key = ? LIMIT 1",
+      [form.id, idempotencyKey],
+    );
+    if (existingByIdem) {
+      return buildIdempotentResult({ existing: existingByIdem, event, form, definition });
+    }
+  }
+
   if (await isRateLimited(form.id, "submit", ip)) {
     return { ok: false, message: "Terlalu banyak kiriman dari jaringan ini. Coba lagi beberapa menit lagi." };
   }
@@ -458,6 +582,56 @@ export async function submitPublicForm(
     answers._collective = collectiveCheck.data;
   }
 
+  const editToken = form.allow_edit ? newEditToken() : null;
+  const recipientEmail = email ?? resolveAttendeeEmail(answers, definition);
+  const emailNorm = recipientEmail ? normalizeEmail(recipientEmail) : null;
+
+  const isTicketEnabled =
+    form.ticket_enabled === undefined || form.ticket_enabled === null
+      ? true
+      : Boolean(form.ticket_enabled);
+  const kirimEmail = Boolean(
+    Boolean(form.send_confirmation) && recipientEmail && isEmailConfigured(),
+  );
+  const benefits = parseBenefitsConfig(form.ticket_benefits_config);
+
+  const resolvedParticipants = resolveSubmissionParticipants({
+    answers,
+    definition,
+    ticketNameQuestionId: form.ticket_name_question_id,
+    collectiveEnabled: isCollectiveEnabled,
+    collectiveRepPhoneQuestionId: form.collective_rep_phone_question_id,
+    collectiveParticipantsQuestionId: form.collective_participants_question_id,
+  });
+  const headcount = Math.max(1, resolvedParticipants.participantCount);
+  const userAgent = getUserAgent(eventObj);
+
+  // Pra-cek cepat sebelum menulis berkas unggahan ke disk agar tidak boros I/O
+  // ketika kuota sudah habis atau email jelas sudah terdaftar.
+  if (form.quota !== null && form.response_count + headcount > form.quota) {
+    const sisa = Math.max(0, form.quota - form.response_count);
+    return {
+      ok: false,
+      message:
+        sisa <= 0
+          ? "Maaf, kuota peserta sudah penuh."
+          : `Maaf, sisa kuota tinggal ${sisa} peserta, sedangkan Anda mendaftarkan ${headcount} peserta.`,
+    };
+  }
+  if (form.limit_one_per_email && emailNorm) {
+    const dupPre = await queryOne<{ id: string }>(
+      "SELECT id FROM form_responses WHERE form_id = ? AND email_norm = ? LIMIT 1",
+      [form.id, emailNorm],
+    );
+    if (dupPre) {
+      return {
+        ok: false,
+        message: "Email ini sudah mengirim jawaban untuk formulir ini.",
+        errors: { _email: "Email ini sudah terdaftar." },
+      };
+    }
+  }
+
   const fileRows = berkasDisimpan.map((f) => ({ ...f, id: newId() }));
   for (const f of fileRows) {
     const list = (answers[f.questionId] as string[] | undefined) ?? [];
@@ -473,125 +647,146 @@ export async function submitPublicForm(
     return { ok: false, message: "Berkas gagal disimpan. Coba lagi beberapa saat lagi." };
   }
 
-  const editToken = form.allow_edit ? newEditToken() : null;
-  const recipientEmail = email ?? resolveAttendeeEmail(answers, definition);
-  const emailNorm = recipientEmail ? normalizeEmail(recipientEmail) : null;
-
-  const isTicketEnabled =
-    form.ticket_enabled === undefined || form.ticket_enabled === null
-      ? true
-      : Boolean(form.ticket_enabled);
-  const kirimEmail = Boolean(
-    (Boolean(form.send_confirmation) || isTicketEnabled) &&
-      recipientEmail &&
-      isEmailConfigured(),
-  );
-  const benefits = parseBenefitsConfig(form.ticket_benefits_config);
-
-  const resolvedParticipants = resolveSubmissionParticipants({
-    answers,
-    definition,
-    ticketNameQuestionId: form.ticket_name_question_id,
-    collectiveEnabled: isCollectiveEnabled,
-    collectiveRepPhoneQuestionId: form.collective_rep_phone_question_id,
-    collectiveParticipantsQuestionId: form.collective_participants_question_id,
-  });
-  const headcount = Math.max(1, resolvedParticipants.participantCount);
-  const userAgent = getUserAgent(eventObj);
-
   let hasilTx:
     | { ok: true }
+    | {
+        ok: true;
+        idempotentReplay: {
+          id: string;
+          answers: string;
+          respondent_email: string | null;
+          email_status: string;
+        };
+      }
     | { ok: false; message: string; errors?: Record<string, string> };
 
   try {
-    hasilTx = await transaction(async (tx) => {
-      const [kunciForm] = await tx.query<EventFormRow>("SELECT * FROM event_forms WHERE id = ? FOR UPDATE", [form.id]);
-      if (!kunciForm) return { ok: false, message: "Formulir tidak ditemukan." } as const;
-      if (kunciForm.version !== form.version) {
-        return { ok: false, message: "Formulir baru saja diperbarui panitia. Muat ulang halaman." } as const;
-      }
-      const ditutup = pesanStatus(event, kunciForm);
-      if (ditutup) return { ok: false, message: ditutup } as const;
+    hasilTx = await withFormWriteLock(form.id, () =>
+      transaction(async (tx) => {
+        if (idempotencyKey) {
+          const [existingIdem] = await tx.query<{
+            id: string;
+            answers: string;
+            respondent_email: string | null;
+            email_status: string;
+          }>(
+            "SELECT id, answers, respondent_email, email_status FROM form_responses WHERE form_id = ? AND idempotency_key = ? LIMIT 1",
+            [form.id, idempotencyKey],
+          );
+          if (existingIdem) {
+            return { ok: true, idempotentReplay: existingIdem } as const;
+          }
+        }
 
-      if (kunciForm.quota !== null && kunciForm.response_count + headcount > kunciForm.quota) {
-        const sisa = Math.max(0, kunciForm.quota - kunciForm.response_count);
-        return {
-          ok: false,
-          message:
-            sisa <= 0
-              ? "Maaf, kuota peserta sudah penuh."
-              : `Maaf, sisa kuota tinggal ${sisa} peserta, sedangkan Anda mendaftarkan ${headcount} peserta.`,
-        } as const;
-      }
-
-      if (kunciForm.limit_one_per_email && emailNorm) {
-        const ada = await tx.query<{ id: string }>(
-          "SELECT id FROM form_responses WHERE form_id = ? AND email_norm = ? LIMIT 1 FOR UPDATE",
-          [form.id, emailNorm],
+        const [kunciForm] = await tx.query<EventFormRow>(
+          "SELECT * FROM event_forms WHERE id = ? FOR UPDATE",
+          [form.id],
         );
-        if (ada.length > 0) {
+        if (!kunciForm) return { ok: false, message: "Formulir tidak ditemukan." } as const;
+        if (kunciForm.version !== form.version) {
           return {
             ok: false,
-            message: "Email ini sudah mengirim jawaban untuk formulir ini.",
-            errors: { _email: "Email ini sudah terdaftar." },
+            message: "Formulir baru saja diperbarui panitia. Muat ulang halaman.",
           } as const;
         }
-      }
+        const ditutup = pesanStatus(event, kunciForm);
+        if (ditutup) return { ok: false, message: ditutup } as const;
 
-      await tx.execute(
-        `INSERT INTO form_responses
-           (id, form_id, form_version, participant_count, respondent_email, email_norm, dedupe_key, answers, edit_token_hash,
-            email_status, ip, user_agent)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          responseId,
-          form.id,
-          kunciForm.version,
-          headcount,
-          recipientEmail,
-          emailNorm,
-          kunciForm.limit_one_per_email ? emailNorm : null,
-          JSON.stringify(answers),
-          editToken ? hashEditToken(editToken) : null,
-          kirimEmail ? "pending" : "none",
-          ip,
-          userAgent,
-        ],
-      );
+        if (kunciForm.quota !== null && kunciForm.response_count + headcount > kunciForm.quota) {
+          const sisa = Math.max(0, kunciForm.quota - kunciForm.response_count);
+          return {
+            ok: false,
+            message:
+              sisa <= 0
+                ? "Maaf, kuota peserta sudah penuh."
+                : `Maaf, sisa kuota tinggal ${sisa} peserta, sedangkan Anda mendaftarkan ${headcount} peserta.`,
+          } as const;
+        }
 
-      for (const [i, f] of fileRows.entries()) {
+        if (kunciForm.limit_one_per_email && emailNorm) {
+          const ada = await tx.query<{ id: string }>(
+            "SELECT id FROM form_responses WHERE form_id = ? AND email_norm = ? LIMIT 1 FOR UPDATE",
+            [form.id, emailNorm],
+          );
+          if (ada.length > 0) {
+            return {
+              ok: false,
+              message: "Email ini sudah mengirim jawaban untuk formulir ini.",
+              errors: { _email: "Email ini sudah terdaftar." },
+            } as const;
+          }
+        }
+
         await tx.execute(
-          `INSERT INTO form_response_files (id, response_id, question_id, storage_key, original_name, mime, size_bytes)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [f.id, responseId, f.questionId, kunci[i], f.name, f.mime, f.bytes.byteLength],
+          `INSERT INTO form_responses
+             (id, form_id, form_version, participant_count, respondent_email, email_norm, dedupe_key, idempotency_key, answers, edit_token_hash,
+              email_status, ip, user_agent)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            responseId,
+            form.id,
+            kunciForm.version,
+            headcount,
+            recipientEmail,
+            emailNorm,
+            kunciForm.limit_one_per_email ? emailNorm : null,
+            idempotencyKey,
+            JSON.stringify(answers),
+            editToken ? hashEditToken(editToken) : null,
+            kirimEmail ? "pending" : "none",
+            ip,
+            userAgent,
+          ],
         );
-      }
 
-      if (isTicketEnabled) {
-        await issueTicketsForSubmissionInTx(tx, {
-          responseId,
-          eventId: event.id,
-          eventSlug: event.slug,
-          attendeeEmail: recipientEmail,
-          isCollective: resolvedParticipants.isCollective,
-          collectiveTicketMode: kunciForm.collective_ticket_mode ?? "group_single",
-          representativeName: resolvedParticipants.representativeName,
-          representativePhone: resolvedParticipants.representativePhone,
-          participants: resolvedParticipants.participants,
-          benefits,
-        });
-      }
+        for (const [i, f] of fileRows.entries()) {
+          await tx.execute(
+            `INSERT INTO form_response_files (id, response_id, question_id, storage_key, original_name, mime, size_bytes)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [f.id, responseId, f.questionId, kunci[i], f.name, f.mime, f.bytes.byteLength],
+          );
+        }
 
-      await tx.execute("UPDATE event_forms SET response_count = response_count + ? WHERE id = ?", [
-        headcount,
-        form.id,
-      ]);
+        if (isTicketEnabled) {
+          await issueTicketsForSubmissionInTx(tx, {
+            responseId,
+            eventId: event.id,
+            eventSlug: event.slug,
+            attendeeEmail: recipientEmail,
+            isCollective: resolvedParticipants.isCollective,
+            collectiveTicketMode: kunciForm.collective_ticket_mode ?? "group_single",
+            representativeName: resolvedParticipants.representativeName,
+            representativePhone: resolvedParticipants.representativePhone,
+            participants: resolvedParticipants.participants,
+            benefits,
+          });
+        }
 
-      return { ok: true } as const;
-    });
+        await tx.execute("UPDATE event_forms SET response_count = response_count + ? WHERE id = ?", [
+          headcount,
+          form.id,
+        ]);
+
+        return { ok: true } as const;
+      }),
+    );
   } catch (error) {
     await hapusBerkasFormulir(kunci);
     const e = error as { code?: string; message?: string };
+    if (e.code === "ER_DUP_ENTRY" && idempotencyKey && e.message?.includes("form_responses_idempotency_uq")) {
+      const existingDup = await queryOne<{
+        id: string;
+        answers: string;
+        respondent_email: string | null;
+        email_status: string;
+      }>(
+        "SELECT id, answers, respondent_email, email_status FROM form_responses WHERE form_id = ? AND idempotency_key = ? LIMIT 1",
+        [form.id, idempotencyKey],
+      );
+      if (existingDup) {
+        return buildIdempotentResult({ existing: existingDup, event, form, definition });
+      }
+    }
     if (e.code === "ER_DUP_ENTRY" && (!e.message || e.message.includes("form_responses_dedupe_uq"))) {
       return {
         ok: false,
@@ -606,6 +801,11 @@ export async function submitPublicForm(
   if (!hasilTx.ok) {
     await hapusBerkasFormulir(kunci);
     return { ok: false, message: hasilTx.message, errors: hasilTx.errors };
+  }
+
+  if ("idempotentReplay" in hasilTx && hasilTx.idempotentReplay) {
+    await hapusBerkasFormulir(kunci);
+    return buildIdempotentResult({ existing: hasilTx.idempotentReplay, event, form, definition });
   }
 
   await recordRateEvent(form.id, "submit", ip).catch(() => undefined);
@@ -641,31 +841,34 @@ export async function submitPublicForm(
   });
 
   const editPath = editToken ? `/kegiatan/${event.slug}/daftar/ubah/${editToken}` : null;
-  let emailTerkirim = false;
+  let emailDiantrekan = false;
   if (kirimEmail && recipientEmail && emailNorm) {
-    emailTerkirim = await kirimEmailKonfirmasiLangsung({
-      responseId,
-      formId: form.id,
-      ip,
-      to: recipientEmail,
-      emailNorm,
-      event,
-      form,
-      definition,
-      answers,
-      files: new Map(fileRows.map((f) => [f.id, { id: f.id, name: f.name }])),
-      editPath,
-      edited: false,
-      tickets: ticketPayloads,
-      whatsappInvite,
-    });
+    const fileMap = new Map(fileRows.map((f) => [f.id, { id: f.id, name: f.name }]));
+    emailDiantrekan = enqueueConfirmationEmailJob(responseId, () =>
+      kirimEmailKonfirmasiLangsung({
+        responseId,
+        formId: form.id,
+        ip,
+        to: recipientEmail,
+        emailNorm,
+        event,
+        form,
+        definition,
+        answers,
+        files: fileMap,
+        editPath,
+        edited: false,
+        tickets: ticketPayloads,
+        whatsappInvite,
+      }),
+    );
   }
 
   return {
     ok: true,
     message: form.confirmation_message || "Jawaban Anda sudah kami terima. Terima kasih!",
     editPath,
-    emailQueued: emailTerkirim,
+    emailQueued: emailDiantrekan,
     ticket: primaryTicket,
     tickets: ticketPayloads,
     publicTicketUrl,
@@ -701,7 +904,7 @@ export async function updatePublicFormResponse(
     return { ok: false, message: "Masa pendaftaran sudah berakhir; jawaban tidak dapat diubah lagi." };
   }
 
-  const secret = getAdminSecretKey();
+  const secret = getFormTokenSecret();
   const cek = secret
     ? verifyFormToken(deriveFormSecret(secret), String(formData.get("token") ?? ""), form.id, Date.now())
     : ({ ok: false, reason: "invalid" } as const);
@@ -731,15 +934,20 @@ export async function updatePublicFormResponse(
 
   const lama = new Map(ditemukan.files.map((f) => [f.id, f]));
   const dipertahankan = new Map<string, string[]>();
+  let retainedBytes = 0;
   for (const q of allQuestions(definition)) {
     if (q.kind !== "file_upload") continue;
     const ids = formData
       .getAll(`keep:${q.id}`)
       .filter((v): v is string => typeof v === "string" && lama.get(v)?.question_id === q.id);
-    dipertahankan.set(q.id, [...new Set(ids)]);
+    const uniqueIds = [...new Set(ids)];
+    dipertahankan.set(q.id, uniqueIds);
+    for (const id of uniqueIds) {
+      retainedBytes += lama.get(id)?.size_bytes ?? 0;
+    }
   }
 
-  const berkas = await bacaBerkas(formData, definition);
+  const berkas = await bacaBerkas(formData, definition, retainedBytes);
   Object.assign(errors, berkas.errors);
   const counts: Record<string, number> = {};
   for (const q of allQuestions(definition)) {
@@ -784,12 +992,11 @@ export async function updatePublicFormResponse(
       : Boolean(form.ticket_enabled);
   const recipientEmailEdit =
     response.respondent_email ?? resolveAttendeeEmail(answers, definition);
-  const recipientEmailNormEdit =
-    response.email_norm ?? (recipientEmailEdit ? normalizeEmail(recipientEmailEdit) : null);
+  const recipientEmailNormEdit = recipientEmailEdit
+    ? normalizeEmail(recipientEmailEdit)
+    : response.email_norm;
   const kirimEmail = Boolean(
-    (Boolean(form.send_confirmation) || isTicketEnabledEdit) &&
-      recipientEmailEdit &&
-      isEmailConfigured(),
+    Boolean(form.send_confirmation) && recipientEmailEdit && isEmailConfigured(),
   );
 
   const resolvedParticipants = resolveSubmissionParticipants({
@@ -806,199 +1013,319 @@ export async function updatePublicFormResponse(
   let editTxError: string | null = null;
 
   try {
-    await transaction(async (tx) => {
-      const [kunciForm] = await tx.query<EventFormRow>(
-        "SELECT * FROM event_forms WHERE id = ? FOR UPDATE",
-        [form.id],
-      );
-      const [kunciResp] = await tx.query<{ id: string; participant_count?: number }>(
-        "SELECT id, participant_count FROM form_responses WHERE id = ? FOR UPDATE",
-        [response.id],
-      );
-      if (!kunciForm || !kunciResp) throw new Error("RESPONS_HILANG");
-
-      const oldCount = Math.max(1, Number(kunciResp.participant_count ?? 1));
-      const delta = headcount - oldCount;
-      if (delta > 0 && kunciForm.quota !== null && kunciForm.response_count + delta > kunciForm.quota) {
-        const sisa = Math.max(0, kunciForm.quota - kunciForm.response_count);
-        editTxError =
-          sisa <= 0
-            ? "Maaf, kuota peserta sudah penuh sehingga tidak dapat menambah peserta baru."
-            : `Maaf, sisa kuota hanya tinggal ${sisa} peserta tambahan.`;
-        throw new Error("KUOTA_TIDAK_CUKUP");
-      }
-
-      await tx.execute(
-        `UPDATE form_responses
-            SET answers = ?, participant_count = ?, form_version = ?, edited_at = ?, edit_count = edit_count + 1,
-                email_status = ?
-          WHERE id = ?`,
-        [
-          JSON.stringify(answers),
-          headcount,
-          form.version,
-          nowDb(),
-          kirimEmail ? "pending" : response.email_status,
-          response.id,
-        ],
-      );
-
-      await tx.execute(
-        `UPDATE event_forms
-            SET response_count = (SELECT COALESCE(SUM(participant_count), 0) FROM form_responses WHERE form_id = ?)
-          WHERE id = ?`,
-        [form.id, form.id],
-      );
-
-      if (dibuang.length > 0) {
-        await tx.execute(
-          `DELETE FROM form_response_files WHERE response_id = ? AND id IN (${dibuang.map(() => "?").join(", ")})`,
-          [response.id, ...dibuang.map((f) => f.id)],
+    await withFormWriteLock(form.id, () =>
+      transaction(async (tx) => {
+        const [kunciForm] = await tx.query<EventFormRow>(
+          "SELECT * FROM event_forms WHERE id = ? FOR UPDATE",
+          [form.id],
         );
-      }
-      for (const [i, f] of baru.entries()) {
-        await tx.execute(
-          `INSERT INTO form_response_files (id, response_id, question_id, storage_key, original_name, mime, size_bytes)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [f.id, response.id, f.questionId, kunciBaru[i], f.name, f.mime, f.bytes.byteLength],
-        );
-      }
-
-      if (isTicketEnabledEdit) {
-        const existingTickets = await tx.query<{ id: string }>(
-          "SELECT id FROM event_tickets WHERE response_id = ? ORDER BY created_at ASC",
+        const [kunciResp] = await tx.query<{ id: string; participant_count?: number }>(
+          "SELECT id, participant_count FROM form_responses WHERE id = ? FOR UPDATE",
           [response.id],
         );
+        if (!kunciForm || !kunciResp) throw new Error("RESPONS_HILANG");
 
-        if (existingTickets.length === 0) {
-          await issueTicketsForSubmissionInTx(tx, {
-            responseId: response.id,
-            eventId: event.id,
-            eventSlug: event.slug,
-            attendeeEmail: response.respondent_email,
-            isCollective: resolvedParticipants.isCollective,
-            collectiveTicketMode: kunciForm.collective_ticket_mode ?? "group_single",
-            representativeName: resolvedParticipants.representativeName,
-            representativePhone: resolvedParticipants.representativePhone,
-            participants: resolvedParticipants.participants,
-            benefits,
-          });
-        } else if (!resolvedParticipants.isCollective) {
-          const singleName = (resolvedParticipants.participants[0]?.name ?? "Peserta Rohkris").slice(
-            0,
-            MAX_ATTENDEE_NAME_LENGTH,
-          );
+        if (!kunciForm.allow_edit || !canEditResponse({ ...event, form: summaryFromRow(kunciForm) })) {
+          editTxError = "Jawaban untuk formulir ini tidak dapat diubah lagi.";
+          throw new Error("EDIT_DITUTUP");
+        }
+        if (kunciForm.version !== form.version) {
+          editTxError = "Formulir baru saja diperbarui panitia. Muat ulang halaman.";
+          throw new Error("EDIT_DITUTUP");
+        }
+
+        const oldCount = Math.max(1, Number(kunciResp.participant_count ?? 1));
+        const delta = headcount - oldCount;
+        if (delta > 0 && kunciForm.quota !== null && kunciForm.response_count + delta > kunciForm.quota) {
+          const sisa = Math.max(0, kunciForm.quota - kunciForm.response_count);
+          editTxError =
+            sisa <= 0
+              ? "Maaf, kuota peserta sudah penuh sehingga tidak dapat menambah peserta baru."
+              : `Maaf, sisa kuota hanya tinggal ${sisa} peserta tambahan.`;
+          throw new Error("KUOTA_TIDAK_CUKUP");
+        }
+
+        await tx.execute(
+          `UPDATE form_responses
+              SET answers = ?, participant_count = ?, respondent_email = ?, email_norm = ?,
+                  form_version = ?, edited_at = ?, edit_count = edit_count + 1,
+                  email_status = ?
+            WHERE id = ?`,
+          [
+            JSON.stringify(answers),
+            headcount,
+            recipientEmailEdit,
+            recipientEmailNormEdit,
+            kunciForm.version,
+            nowDb(),
+            kirimEmail ? "pending" : response.email_status,
+            response.id,
+          ],
+        );
+
+        await tx.execute(
+          `UPDATE event_forms
+              SET response_count = (SELECT COALESCE(SUM(participant_count), 0) FROM form_responses WHERE form_id = ?)
+            WHERE id = ?`,
+          [form.id, form.id],
+        );
+
+        if (dibuang.length > 0) {
           await tx.execute(
-            `UPDATE event_tickets
-                SET attendee_name = ?, representative_name = NULL, representative_phone = ?, participant_count = 1
-              WHERE id = ?`,
-            [singleName, resolvedParticipants.representativePhone, existingTickets[0]!.id],
+            `DELETE FROM form_response_files WHERE response_id = ? AND id IN (${dibuang.map(() => "?").join(", ")})`,
+            [response.id, ...dibuang.map((f) => f.id)],
           );
-        } else if ((kunciForm.collective_ticket_mode ?? "group_single") === "group_single") {
-          const primaryId = existingTickets[0]!.id;
-          const repName = (
-            resolvedParticipants.representativeName ??
-            resolvedParticipants.participants[0]?.name ??
-            "Perwakilan Rohkris"
-          ).slice(0, MAX_ATTENDEE_NAME_LENGTH);
-
+        }
+        for (const [i, f] of baru.entries()) {
           await tx.execute(
-            `UPDATE event_tickets
-                SET attendee_name = ?, representative_name = ?, representative_phone = ?, participant_count = ?
-              WHERE id = ?`,
-            [repName, repName, resolvedParticipants.representativePhone, headcount, primaryId],
+            `INSERT INTO form_response_files (id, response_id, question_id, storage_key, original_name, mime, size_bytes)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [f.id, response.id, f.questionId, kunciBaru[i], f.name, f.mime, f.bytes.byteLength],
           );
+        }
 
-          const oldMembers = await tx.query<{
+        if (isTicketEnabledEdit) {
+          const existingTickets = await tx.query<{
             id: string;
-            participant_name: string;
+            attendee_name: string;
             checkin_status: "unattended" | "attended";
-            checkin_at: string | null;
-            checked_in_by: string | null;
           }>(
-            "SELECT id, participant_name, checkin_status, checkin_at, checked_in_by FROM ticket_participants WHERE ticket_id = ? ORDER BY sort_order ASC",
-            [primaryId],
+            "SELECT id, attendee_name, checkin_status FROM event_tickets WHERE response_id = ? ORDER BY created_at ASC FOR UPDATE",
+            [response.id],
           );
-          const usedOldIds = new Set<string>();
-          await tx.execute("DELETE FROM ticket_participants WHERE ticket_id = ?", [primaryId]);
 
-          for (let i = 0; i < resolvedParticipants.participants.length; i += 1) {
-            const p = resolvedParticipants.participants[i]!;
-            const matchedOld = oldMembers.find(
-              (m) =>
-                !usedOldIds.has(m.id) &&
-                m.participant_name.trim().toLowerCase() === p.name.trim().toLowerCase(),
+          if (existingTickets.length === 0) {
+            await issueTicketsForSubmissionInTx(tx, {
+              responseId: response.id,
+              eventId: event.id,
+              eventSlug: event.slug,
+              attendeeEmail: recipientEmailEdit,
+              isCollective: resolvedParticipants.isCollective,
+              collectiveTicketMode: kunciForm.collective_ticket_mode ?? "group_single",
+              representativeName: resolvedParticipants.representativeName,
+              representativePhone: resolvedParticipants.representativePhone,
+              participants: resolvedParticipants.participants,
+              benefits,
+            });
+          } else if (!resolvedParticipants.isCollective) {
+            const singleName = (resolvedParticipants.participants[0]?.name ?? "Peserta Rohkris").slice(
+              0,
+              MAX_ATTENDEE_NAME_LENGTH,
             );
-            if (matchedOld) usedOldIds.add(matchedOld.id);
-
             await tx.execute(
-              `INSERT INTO ticket_participants
-                 (id, ticket_id, sort_order, participant_name, participant_note, checkin_status, checkin_at, checked_in_by)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              `UPDATE event_tickets
+                  SET attendee_name = ?, attendee_email = ?, representative_name = NULL, representative_phone = ?, participant_count = 1
+                WHERE id = ?`,
               [
-                matchedOld?.id ?? newId(),
-                primaryId,
-                i + 1,
-                p.name.slice(0, MAX_ATTENDEE_NAME_LENGTH),
-                p.note ?? null,
-                matchedOld?.checkin_status ?? "unattended",
-                matchedOld?.checkin_at ?? null,
-                matchedOld?.checked_in_by ?? null,
+                singleName,
+                recipientEmailEdit,
+                resolvedParticipants.representativePhone,
+                existingTickets[0]!.id,
               ],
             );
-          }
+          } else if ((kunciForm.collective_ticket_mode ?? "group_single") === "group_single") {
+            const primaryId = existingTickets[0]!.id;
+            const repName = (
+              resolvedParticipants.representativeName ??
+              resolvedParticipants.participants[0]?.name ??
+              "Perwakilan Rohkris"
+            ).slice(0, MAX_ATTENDEE_NAME_LENGTH);
 
-          await tx.execute(
-            `UPDATE ticket_benefits
-                SET total_qty = ?,
-                    status = CASE WHEN claimed_qty >= ? THEN 'claimed' ELSE 'unclaimed' END
-              WHERE ticket_id = ?`,
-            [headcount, headcount, primaryId],
-          );
-        } else {
-          const repName = resolvedParticipants.representativeName?.slice(0, MAX_ATTENDEE_NAME_LENGTH) ?? null;
-          for (let i = 0; i < resolvedParticipants.participants.length; i += 1) {
-            const member = resolvedParticipants.participants[i]!;
-            const safeMemberName = member.name.slice(0, MAX_ATTENDEE_NAME_LENGTH);
-            if (existingTickets[i]) {
-              await tx.execute(
-                `UPDATE event_tickets
-                    SET attendee_name = ?, representative_name = ?, representative_phone = ?, participant_count = 1
-                  WHERE id = ?`,
-                [safeMemberName, repName, resolvedParticipants.representativePhone, existingTickets[i]!.id],
+            const oldMembers = await tx.query<{
+              id: string;
+              participant_name: string;
+              checkin_status: "unattended" | "attended";
+              checkin_at: string | null;
+              checked_in_by: string | null;
+            }>(
+              "SELECT id, participant_name, checkin_status, checkin_at, checked_in_by FROM ticket_participants WHERE ticket_id = ? ORDER BY sort_order ASC FOR UPDATE",
+              [primaryId],
+            );
+            const [claimedStats] = await tx.query<{ max_claimed: number }>(
+              "SELECT COALESCE(MAX(claimed_qty), 0) AS max_claimed FROM ticket_benefits WHERE ticket_id = ?",
+              [primaryId],
+            );
+            const attendedOldCount = oldMembers.filter((m) => m.checkin_status === "attended").length;
+            const minAllowedCount = Math.max(attendedOldCount, Number(claimedStats?.max_claimed ?? 0));
+            if (headcount < minAllowedCount) {
+              editTxError = `Jumlah peserta tidak dapat dikurangi di bawah ${minAllowedCount} karena sudah ada kehadiran atau kupon yang ditukar.`;
+              throw new Error("KUOTA_TIDAK_CUKUP");
+            }
+
+            await tx.execute(
+              `UPDATE event_tickets
+                  SET attendee_name = ?, attendee_email = ?, representative_name = ?, representative_phone = ?, participant_count = ?
+                WHERE id = ?`,
+              [
+                repName,
+                recipientEmailEdit,
+                repName,
+                resolvedParticipants.representativePhone,
+                headcount,
+                primaryId,
+              ],
+            );
+
+            // Pertahankan ID & status check-in anggota yang tetap ada (diff-based upsert).
+            const usedOldIds = new Set<string>();
+            for (let i = 0; i < resolvedParticipants.participants.length; i += 1) {
+              const p = resolvedParticipants.participants[i]!;
+              const matchedOld = oldMembers.find(
+                (m) =>
+                  !usedOldIds.has(m.id) &&
+                  m.participant_name.trim().toLowerCase() === p.name.trim().toLowerCase(),
               );
-            } else {
-              await issueTicketInTx(tx, {
-                responseId: response.id,
-                eventId: event.id,
-                eventSlug: event.slug,
-                attendeeName: safeMemberName,
-                attendeeEmail: response.respondent_email,
-                representativeName: repName,
-                representativePhone: resolvedParticipants.representativePhone,
-                participantCount: 1,
-                benefits,
-              });
+              if (matchedOld) {
+                usedOldIds.add(matchedOld.id);
+                await tx.execute(
+                  `UPDATE ticket_participants
+                      SET sort_order = ?, participant_name = ?, participant_note = ?
+                    WHERE id = ?`,
+                  [i + 1, p.name.slice(0, MAX_ATTENDEE_NAME_LENGTH), p.note ?? null, matchedOld.id],
+                );
+              } else {
+                await tx.execute(
+                  `INSERT INTO ticket_participants
+                     (id, ticket_id, sort_order, participant_name, participant_note, checkin_status, checkin_at, checked_in_by)
+                   VALUES (?, ?, ?, ?, ?, 'unattended', NULL, NULL)`,
+                  [
+                    newId(),
+                    primaryId,
+                    i + 1,
+                    p.name.slice(0, MAX_ATTENDEE_NAME_LENGTH),
+                    p.note ?? null,
+                  ],
+                );
+              }
+            }
+
+            const removedIds = oldMembers
+              .filter((m) => !usedOldIds.has(m.id) && m.checkin_status !== "attended")
+              .map((m) => m.id);
+            if (removedIds.length > 0) {
+              await tx.execute(
+                `DELETE FROM ticket_participants WHERE ticket_id = ? AND id IN (${removedIds.map(() => "?").join(", ")})`,
+                [primaryId, ...removedIds],
+              );
+            }
+
+            await tx.execute(
+              `UPDATE ticket_benefits
+                  SET total_qty = ?,
+                      status = CASE WHEN claimed_qty >= ? THEN 'claimed' ELSE 'unclaimed' END
+                WHERE ticket_id = ?`,
+              [headcount, headcount, primaryId],
+            );
+          } else {
+            // Mode per_participant: cocokkan tiket berdasarkan nama (bukan indeks array mentah)
+            // agar penghapusan 1 anggota tidak menggeser atau menukar QR anggota lain.
+            const repName =
+              resolvedParticipants.representativeName?.slice(0, MAX_ATTENDEE_NAME_LENGTH) ?? null;
+            const claimedRows = await tx.query<{ ticket_id: string; total_claimed: number }>(
+              `SELECT ticket_id, COALESCE(SUM(claimed_qty), 0) AS total_claimed
+                 FROM ticket_benefits
+                WHERE ticket_id IN (${existingTickets.map(() => "?").join(", ")})
+                GROUP BY ticket_id`,
+              existingTickets.map((t) => t.id),
+            );
+            const claimedByTicket = new Map<string, number>();
+            for (const row of claimedRows) {
+              claimedByTicket.set(row.ticket_id, Number(row.total_claimed ?? 0));
+            }
+
+            const matchedTicketIds = new Set<string>();
+            const unmatchedParticipants: typeof resolvedParticipants.participants = [];
+
+            for (const member of resolvedParticipants.participants) {
+              const normName = member.name.trim().toLowerCase();
+              const byName = existingTickets.find(
+                (t) =>
+                  !matchedTicketIds.has(t.id) &&
+                  t.attendee_name.trim().toLowerCase() === normName,
+              );
+              if (byName) {
+                matchedTicketIds.add(byName.id);
+                await tx.execute(
+                  `UPDATE event_tickets
+                      SET attendee_name = ?, attendee_email = ?, representative_name = ?, representative_phone = ?, participant_count = 1
+                    WHERE id = ?`,
+                  [
+                    member.name.slice(0, MAX_ATTENDEE_NAME_LENGTH),
+                    recipientEmailEdit,
+                    repName,
+                    resolvedParticipants.representativePhone,
+                    byName.id,
+                  ],
+                );
+              } else {
+                unmatchedParticipants.push(member);
+              }
+            }
+
+            const remainingTickets = existingTickets.filter((t) => !matchedTicketIds.has(t.id));
+            const lockedRemaining = remainingTickets.filter(
+              (t) => t.checkin_status === "attended" || (claimedByTicket.get(t.id) ?? 0) > 0,
+            );
+            if (lockedRemaining.length > 0) {
+              editTxError =
+                "Peserta yang sudah check-in atau menukar kupon tidak dapat dihapus dari daftar rombongan.";
+              throw new Error("KUOTA_TIDAK_CUKUP");
+            }
+
+            const reusableTickets = remainingTickets;
+            for (let i = 0; i < unmatchedParticipants.length; i += 1) {
+              const member = unmatchedParticipants[i]!;
+              const safeMemberName = member.name.slice(0, MAX_ATTENDEE_NAME_LENGTH);
+              const reuse = reusableTickets[i];
+              if (reuse) {
+                matchedTicketIds.add(reuse.id);
+                await tx.execute(
+                  `UPDATE event_tickets
+                      SET attendee_name = ?, attendee_email = ?, representative_name = ?, representative_phone = ?, participant_count = 1
+                    WHERE id = ?`,
+                  [
+                    safeMemberName,
+                    recipientEmailEdit,
+                    repName,
+                    resolvedParticipants.representativePhone,
+                    reuse.id,
+                  ],
+                );
+              } else {
+                await issueTicketInTx(tx, {
+                  responseId: response.id,
+                  eventId: event.id,
+                  eventSlug: event.slug,
+                  attendeeName: safeMemberName,
+                  attendeeEmail: recipientEmailEdit,
+                  representativeName: repName,
+                  representativePhone: resolvedParticipants.representativePhone,
+                  participantCount: 1,
+                  benefits,
+                });
+              }
+            }
+
+            for (const extra of reusableTickets.slice(unmatchedParticipants.length)) {
+              await tx.execute(
+                "DELETE FROM event_tickets WHERE id = ? AND checkin_status = 'unattended'",
+                [extra.id],
+              );
             }
           }
-          for (let j = resolvedParticipants.participants.length; j < existingTickets.length; j += 1) {
-            await tx.execute(
-              "DELETE FROM event_tickets WHERE id = ? AND checkin_status = 'unattended'",
-              [existingTickets[j]!.id],
-            );
-          }
         }
-      }
-    });
+      }),
+    );
   } catch (error) {
     await hapusBerkasFormulir(kunciBaru);
-    if ((error as Error).message === "KUOTA_TIDAK_CUKUP" && editTxError) {
+    const errMsg = (error as Error).message;
+    if ((errMsg === "KUOTA_TIDAK_CUKUP" || errMsg === "EDIT_DITUTUP") && editTxError) {
       return { ok: false, message: editTxError };
     }
-    if ((error as Error).message === "RESPONS_HILANG") {
+    if (errMsg === "RESPONS_HILANG") {
       return { ok: false, message: "Respons ini sudah dihapus panitia." };
     }
-    console.error("Gagal mengubah respons formulir:", (error as Error).message);
+    console.error("Gagal mengubah respons formulir:", errMsg);
     return { ok: false, message: "Perubahan gagal disimpan. Coba lagi beberapa saat lagi." };
   }
 
@@ -1014,7 +1341,7 @@ export async function updatePublicFormResponse(
         event,
         answers,
         definition,
-        response.respondent_email,
+        recipientEmailEdit,
       );
     } catch (qrErr) {
       console.error("Gagal memuat QR data URL tiket saat ubah jawaban:", (qrErr as Error).message);
@@ -1036,34 +1363,36 @@ export async function updatePublicFormResponse(
   });
 
   const editPath = `/kegiatan/${event.slug}/daftar/ubah/${token}`;
-  let emailTerkirimEdit = false;
+  let emailDiantrekanEdit = false;
   if (kirimEmail && recipientEmailEdit && recipientEmailNormEdit) {
     const namaBerkas = new Map<string, { id: string; name: string }>();
     for (const f of ditemukan.files) if (tetap.has(f.id)) namaBerkas.set(f.id, { id: f.id, name: f.original_name });
     for (const f of baru) namaBerkas.set(f.id, { id: f.id, name: f.name });
-    emailTerkirimEdit = await kirimEmailKonfirmasiLangsung({
-      responseId: response.id,
-      formId: form.id,
-      ip,
-      to: recipientEmailEdit,
-      emailNorm: recipientEmailNormEdit,
-      event,
-      form,
-      definition,
-      answers,
-      files: namaBerkas,
-      editPath,
-      edited: true,
-      tickets: ticketPayloads,
-      whatsappInvite,
-    });
+    emailDiantrekanEdit = enqueueConfirmationEmailJob(`${response.id}:edit`, () =>
+      kirimEmailKonfirmasiLangsung({
+        responseId: response.id,
+        formId: form.id,
+        ip,
+        to: recipientEmailEdit,
+        emailNorm: recipientEmailNormEdit,
+        event,
+        form,
+        definition,
+        answers,
+        files: namaBerkas,
+        editPath,
+        edited: true,
+        tickets: ticketPayloads,
+        whatsappInvite,
+      }),
+    );
   }
 
   return {
     ok: true,
     message: "Perubahan jawaban Anda sudah disimpan.",
     editPath,
-    emailQueued: emailTerkirimEdit,
+    emailQueued: emailDiantrekanEdit,
     ticket: primaryTicket,
     tickets: ticketPayloads,
     publicTicketUrl,

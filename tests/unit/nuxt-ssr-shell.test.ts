@@ -1,5 +1,8 @@
 // File: tests/unit/nuxt-ssr-shell.test.ts
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { EVENT_CATEGORIES } from "#shared/types/db";
@@ -176,5 +179,68 @@ describe("buttonClasses and category helpers", () => {
     }
     expect(getCategoryInfo("Tidak Dikenal")).toEqual(KATEGORI_INFO.Lainnya);
     expect(Object.keys(TAG_TONE_CLASSES)).toEqual(["kuning", "merah", "hijau", "biru"]);
+  });
+});
+
+describe("KategoriFleksibel SSR zero-shift centering", () => {
+  it("centers track with CSS container queries instead of hardcoded JS containerWidth", () => {
+    const rootDir = path.resolve(process.cwd());
+    const componentSource = readFileSync(
+      path.join(rootDir, "app/components/site/KategoriFleksibel.vue"),
+      "utf8",
+    );
+    const cssSource = readFileSync(path.join(rootDir, "app/assets/css/main.css"), "utf8");
+
+    expect(componentSource).not.toContain("containerWidth");
+    expect(componentSource).not.toContain("ResizeObserver");
+    expect(componentSource).toContain("kategori-carousel-viewport");
+    expect(componentSource).toContain("kategori-carousel-track");
+    expect(componentSource).toContain("50cqi");
+    expect(componentSource).toContain("var(--carousel-card-w)");
+    expect(componentSource).toContain("var(--carousel-gap)");
+
+    expect(cssSource).toContain(".kategori-carousel-viewport");
+    expect(cssSource).toContain("container-type: inline-size");
+    expect(cssSource).toContain(".kategori-carousel-track");
+    expect(cssSource).toContain("@container (min-width: 640px)");
+  });
+});
+
+describe("FilterKegiatanBar & sitewide kinetic motion system", () => {
+  it("replaces static pill rows with single-trigger FilterKegiatanBar using 2D flying indicators and zero horizontal scroll", () => {
+    const rootDir = path.resolve(process.cwd());
+    const filterBarSource = readFileSync(
+      path.join(rootDir, "app/components/site/FilterKegiatanBar.vue"),
+      "utf8",
+    );
+    const kegiatanPageSource = readFileSync(
+      path.join(rootDir, "app/pages/kegiatan/index.vue"),
+      "utf8",
+    );
+    const navbarSource = readFileSync(
+      path.join(rootDir, "app/components/site/Navbar.vue"),
+      "utf8",
+    );
+    const cssSource = readFileSync(path.join(rootDir, "app/assets/css/main.css"), "utf8");
+    const nuxtConfigSource = readFileSync(path.join(rootDir, "nuxt.config.ts"), "utf8");
+
+    expect(kegiatanPageSource).toContain("SiteFilterKegiatanBar");
+    expect(kegiatanPageSource).not.toContain("overflow-x-auto");
+    expect(filterBarSource).not.toContain("overflow-x-auto");
+    expect(filterBarSource).toContain("useSlidingIndicator");
+    expect(filterBarSource).toContain("kinetic-drawer");
+    expect(filterBarSource).toContain("kinetic-flying-pill");
+    expect(filterBarSource).toContain("kinetic-ghost-pill");
+    expect(filterBarSource).toContain('type="search"');
+    expect(filterBarSource).toContain("flex-nowrap");
+
+    expect(navbarSource).toContain("useSlidingIndicator");
+    expect(navbarSource).toContain("kinetic-flying-pill");
+    expect(navbarSource).toContain("kinetic-drawer");
+
+    expect(cssSource).toContain(".kinetic-drawer");
+    expect(cssSource).toContain(".kinetic-flying-pill");
+    expect(cssSource).toContain(".rohkris-page-enter-active");
+    expect(nuxtConfigSource).toContain('name: "rohkris-page"');
   });
 });

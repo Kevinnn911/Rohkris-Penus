@@ -31,10 +31,26 @@ import { computePath, questionIdsOnPath } from "#shared/utils/forms/branching";
 export type AnswerErrors = Record<string, string>;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/** Karakter tak terlihat (BiDi/zero-width) hasil salin-tempel dari WhatsApp/iOS. */
+const INVISIBLE_BIDI_RE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 /** Nomor telepon/WhatsApp Indonesia atau internasional yang wajar. */
-const TELEPON = /^\+?[0-9][0-9\s-]{6,18}[0-9]$/;
+const TELEPON = /^\+?[0-9][0-9\s().-]{6,24}[0-9]$/;
 const TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 const JAM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function stripInvisiblePhoneChars(value: string): string {
+  return value
+    .replace(INVISIBLE_BIDI_RE, "")
+    .replace(/[\u00A0\u202F]/g, " ")
+    .trim();
+}
+
+export function isValidPhoneNumber(value: string): boolean {
+  const clean = stripInvisiblePhoneChars(value);
+  if (!TELEPON.test(clean)) return false;
+  const digits = clean.replace(/[^0-9]/g, "");
+  return digits.length >= 8 && digits.length <= 18;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -51,7 +67,8 @@ export function normalizeEmail(value: string): string {
 }
 
 export function isValidEmail(value: string): boolean {
-  return value.length <= FORM_LIMITS.emailMax && EMAIL.test(value);
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= FORM_LIMITS.emailMax && EMAIL.test(trimmed);
 }
 
 type Hasil = { value?: AnswerValue; error?: string };
@@ -80,7 +97,11 @@ export function validateAnswer(q: Question, raw: unknown, fileCount = 0): Hasil 
       if (s.length > FORM_LIMITS.shortTextMax) return { error: `Maksimal ${FORM_LIMITS.shortTextMax} karakter.` };
       const val = q.validation;
       if (val?.type === "email" && !isValidEmail(s)) return { error: "Masukkan alamat email yang valid." };
-      if (val?.type === "phone" && !TELEPON.test(s)) return { error: "Masukkan nomor telepon yang valid." };
+      if (val?.type === "phone") {
+        const cleanPhone = stripInvisiblePhoneChars(s);
+        if (!isValidPhoneNumber(cleanPhone)) return { error: "Masukkan nomor telepon yang valid." };
+        return { value: cleanPhone };
+      }
       if (val?.type === "number") {
         const n = Number(s.replace(",", "."));
         if (!Number.isFinite(n)) return { error: "Masukkan angka." };

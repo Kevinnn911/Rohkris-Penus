@@ -105,6 +105,49 @@ export function getAdminSecretKey(): string {
 }
 
 /**
+ * Kunci penandatanganan HMAC khusus E-Tiket (dipisah dari ADMIN_SECRET_KEY
+ * agar kebocoran tautan gerbang admin tidak bisa memalsukan QR / akses tiket).
+ * Fallback ke ADMIN_SECRET_KEY hanya bila belum disetel agar tiket lama tetap kompatibel.
+ */
+export function getTicketSigningSecret(): string {
+  return process.env.TICKET_SIGNING_SECRET?.trim() || getAdminSecretKey();
+}
+
+/**
+ * Kunci penandatanganan tiket sebelumnya untuk rotasi kunci tanpa memutus tiket yang sudah terbit.
+ */
+export function getPreviousTicketSigningSecret(): string {
+  const explicit = process.env.TICKET_SIGNING_SECRET_PREVIOUS?.trim();
+  if (explicit) return explicit;
+  // Bila TICKET_SIGNING_SECRET baru saja diaktifkan, tetap verifikasi tiket lama yang ditandatangani ADMIN_SECRET_KEY.
+  if (process.env.TICKET_SIGNING_SECRET?.trim()) {
+    return getAdminSecretKey();
+  }
+  return "";
+}
+
+/**
+ * Kunci HMAC khusus token anti-spam formulir publik (dipisah dari ADMIN_SECRET_KEY).
+ */
+export function getFormTokenSecret(): string {
+  return process.env.FORM_TOKEN_SECRET?.trim() || getAdminSecretKey();
+}
+
+/** Batas koneksi pool MySQL (default 20 agar aman saat lonjakan pendaftar serentak). */
+export function getDbPoolLimit(): number {
+  const raw = Number(process.env.DB_POOL_LIMIT ?? 20);
+  if (!Number.isFinite(raw)) return 20;
+  return Math.min(50, Math.max(5, Math.floor(raw)));
+}
+
+/** Batas kiriman formulir per 10 menit per IP (default 350 agar aman untuk Wi-Fi NAT sekolah). */
+export function getFormSubmitRateLimitPerIp(): number {
+  const raw = Number(process.env.FORM_RATE_LIMIT_SUBMIT_PER_IP ?? 350);
+  if (!Number.isFinite(raw)) return 350;
+  return Math.min(2000, Math.max(30, Math.floor(raw)));
+}
+
+/**
  * Folder PRIVAT untuk berkas unggahan peserta formulir internal.
  * Default: "<folder aplikasi>/storage/form-uploads". Folder ini TIDAK boleh
  * berada di dalam UPLOAD_DIR (yang disajikan publik lewat /uploads) -

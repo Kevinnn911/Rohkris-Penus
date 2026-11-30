@@ -21,8 +21,11 @@ async function jalankan(fn: () => Promise<AdminActionResult>): Promise<AdminActi
       emit("updated");
     }
     return hasil;
-  } catch {
-    return { ok: false, message: "Terjadi gangguan. Silakan coba lagi." };
+  } catch (err) {
+    return {
+      ok: false,
+      message: parseAdminFetchError(err, "Terjadi gangguan. Silakan coba lagi.").message,
+    };
   }
 }
 
@@ -71,11 +74,13 @@ function hapusEvent() {
       ikon="check"
       :on-aksi="() => ubahStatus('published')"
     />
-    <AdminTombolAksi
+    <AdminTombolKonfirmasi
       v-else
       label="Tarik publikasi"
       ikon="eye"
-      :on-aksi="() => ubahStatus('draft')"
+      :pesan-konfirmasi="`Kembalikan kegiatan \u201C${props.judul}\u201D menjadi draft? Halaman publik dan formulir pendaftaran tidak dapat diakses selama berstatus draft.`"
+      :on-konfirmasi="() => ubahStatus('draft')"
+      label-loading="Memproses&#x2026;"
     />
 
     <AdminTombolAksi
@@ -86,12 +91,14 @@ function hapusEvent() {
       :on-aksi="() => ubahStatus('archived')"
     />
 
-    <AdminTombolAksi
+    <AdminTombolKonfirmasi
       v-if="props.status !== 'cancelled'"
       label="Batalkan"
       ikon-saja
       ikon="close"
-      :on-aksi="() => ubahStatus('cancelled')"
+      :pesan-konfirmasi="`Tandai kegiatan \u201C${props.judul}\u201D sebagai DIBATALKAN? Seluruh E-Tiket yang telah terbit akan ditandai tidak berlaku.`"
+      :on-konfirmasi="() => ubahStatus('cancelled')"
+      label-loading="Memproses&#x2026;"
     />
 
     <AdminTombolAksi
@@ -105,7 +112,7 @@ function hapusEvent() {
       label="Hapus"
       ikon-saja
       ikon="trash"
-      :pesan-konfirmasi="`Hapus kegiatan \u201C${props.judul}\u201D secara permanen? Tindakan ini tidak dapat dibatalkan. Pertimbangkan memakai Arsipkan bila hanya ingin menyembunyikannya.`"
+      :pesan-konfirmasi="`Hapus kegiatan \u201C${props.judul}\u201D secara permanen? Seluruh formulir internal, respons pendaftar, dan E-Tiket terkait juga ikut terhapus permanen.`"
       :on-konfirmasi="hapusEvent"
       label-loading="Menghapus&#x2026;"
     />

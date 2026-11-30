@@ -19,22 +19,22 @@ const subtle = computed(() => props.variant === "subtle");
     <img
       src="/gedung-sekolah.jpg"
       alt=""
-      loading="lazy"
+      fetchpriority="high"
       decoding="async"
       :class="
         cn(
           'absolute inset-0 size-full object-cover object-[center_44%] select-none',
-          subtle ? 'opacity-80' : 'opacity-95',
+          subtle ? 'opacity-70' : 'opacity-90',
         )
       "
     >
 
-    <!-- Lapisan tipis agar kontras teks tetap terjaga tanpa menutupi warna langit di sudut atas -->
-    <div :class="cn('absolute inset-0', subtle ? 'bg-white/30' : 'bg-white/15')" />
+    <!-- Lapisan scrim terukur agar kontras teks selalu memenuhi WCAG AA (>= 4.5:1) -->
+    <div :class="cn('absolute inset-0', subtle ? 'bg-white/60' : 'bg-white/45')" />
 
     <!-- Pendaran lembut di belakang teks utama agar judul selalu tajam terbaca -->
     <div
-      class="absolute left-1/2 top-[44%] h-[46%] w-[min(48rem,90%)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/50 blur-3xl"
+      class="absolute left-1/2 top-[44%] h-[48%] w-[min(48rem,92%)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/75 blur-3xl"
     />
 
     <!-- Gradasi bawah berlapis agar bagian bawah foto menyatu mulus (blend) dengan latar halaman -->

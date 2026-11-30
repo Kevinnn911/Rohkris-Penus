@@ -6,7 +6,7 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "gold
 export type ButtonSize = "sm" | "md" | "lg";
 
 const base =
-  "pressable inline-flex items-center justify-center gap-2 rounded-full font-medium " +
+  "pressable inline-flex cursor-pointer items-center justify-center gap-2 rounded-full font-medium " +
   "disabled:cursor-not-allowed disabled:opacity-60";
 
 const variants: Record<ButtonVariant, string> = {

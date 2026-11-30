@@ -77,14 +77,15 @@ const TIPE_TAMBAH: ReadonlyArray<QuestionKind | "text"> = [
   "text",
 ];
 
-const { state, dispatch } = useFormBuilder(props.initialDefinition, props.initialSettings);
+const { state, dispatch: rawDispatch } = useFormBuilder(
+  props.initialDefinition,
+  props.initialSettings,
+);
 
 const revision = ref(props.revision);
-const persistedBenefitKeys = ref<string[]>(
-  props.revision > 0
-    ? (props.initialSettings?.ticketBenefitsConfig ?? []).map((b) => b.key.toLowerCase())
-    : [],
-);
+const userTouched = ref(false);
+const collectiveMaxText = ref(String(state.value.settings.collectiveMaxParticipants ?? 20));
+const quotaText = ref(state.value.settings.quota !== null ? String(state.value.settings.quota) : "");
 const tab = ref<Tab>("pertanyaan");
 const pending = ref(false);
 const hasil = ref<{ ok: boolean; message: string; conflict?: boolean } | null>(null);
@@ -92,11 +93,19 @@ const masalahServer = ref<Array<{ message: string; path: Array<string | number> 
 const openAddMenu = reactive<Record<number, boolean>>({});
 
 const terkunci = computed(() => new Set(props.lockedIds));
-const kunciKuponTersimpan = computed(() => new Set(persistedBenefitKeys.value));
 
 const definition = computed(() => state.value.definition);
 const settings = computed(() => state.value.settings);
 const dirty = computed(() => state.value.dirty);
+
+function dispatch(action: Parameters<typeof rawDispatch>[0]): void {
+  if (action.type !== "saved" && action.type !== "load") {
+    userTouched.value = true;
+  } else {
+    userTouched.value = false;
+  }
+  rawDispatch(action);
+}
 
 const validasi = computed(() => parseDefinition(definition.value));
 const masalah = computed(() =>
@@ -187,10 +196,10 @@ function handleBeforeUnload(e: BeforeUnloadEvent): void {
 }
 
 watch(
-  dirty,
-  (isDirty) => {
+  [dirty, userTouched],
+  ([isDirty, touched]) => {
     if (!import.meta.client) return;
-    if (isDirty) {
+    if (isDirty && touched) {
       window.addEventListener("beforeunload", handleBeforeUnload);
     } else {
       window.removeEventListener("beforeunload", handleBeforeUnload);
@@ -205,7 +214,7 @@ onBeforeUnmount(() => {
 });
 
 onBeforeRouteLeave(() => {
-  if (!dirty.value) return true;
+  if (!dirty.value || !userTouched.value) return true;
   return window.confirm("Perubahan formulir belum disimpan. Tinggalkan halaman ini?");
 });
 
@@ -229,8 +238,9 @@ function addCoupon(): void {
   const used = new Set(baru.map((b) => b.key.toLowerCase()));
   const nextNum = baru.length + 1;
   const defaultName = `Kupon ${nextNum}`;
+  const uniqueSuffix = `${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 5)}`;
   baru.push({
-    key: slugifyBenefitKey(defaultName, nextNum, used),
+    key: slugifyBenefitKey(`kupon_${uniqueSuffix}`, nextNum, used),
     name: defaultName,
   });
   patchSettings({ ticketBenefitsConfig: baru });
@@ -240,15 +250,7 @@ function updateCouponName(idx: number, namaBaru: string): void {
   const copy = [...daftarKupon.value];
   const current = copy[idx];
   if (!current) return;
-  const isPersisted = kunciKuponTersimpan.value.has(current.key.toLowerCase());
-  let nextKey = current.key;
-  if (!isPersisted) {
-    const usedLain = new Set(
-      copy.filter((_, i) => i !== idx).map((b) => b.key.toLowerCase()),
-    );
-    nextKey = slugifyBenefitKey(namaBaru, idx + 1, usedLain);
-  }
-  copy[idx] = { key: nextKey, name: namaBaru };
+  copy[idx] = { key: current.key, name: namaBaru };
   patchSettings({ ticketBenefitsConfig: copy });
 }
 
@@ -259,17 +261,50 @@ function removeCoupon(idx: number): void {
 }
 
 function handleCollectiveMaxInput(raw: string): void {
-  const n = Math.floor(Number(raw));
-  patchSettings({
-    collectiveMaxParticipants: Number.isFinite(n) ? Math.min(100, Math.max(2, n)) : 20,
-  });
+  collectiveMaxText.value = raw;
+  const trimmed = raw.trim();
+  if (!trimmed) return;
+  const n = Math.floor(Number(trimmed));
+  if (Number.isFinite(n) && n >= 2 && n <= 100) {
+    patchSettings({ collectiveMaxParticipants: n });
+  }
+}
+
+function commitCollectiveMaxBlur(): void {
+  const n = Math.floor(Number(collectiveMaxText.value.trim()));
+  const clamped = Number.isFinite(n) ? Math.min(100, Math.max(2, n)) : 20;
+  collectiveMaxText.value = String(clamped);
+  if (settings.value.collectiveMaxParticipants !== clamped) {
+    patchSettings({ collectiveMaxParticipants: clamped });
+  }
 }
 
 function handleQuotaInput(raw: string): void {
-  const n = raw === "" ? null : Math.floor(Number(raw));
-  patchSettings({
-    quota: n !== null && Number.isFinite(n) && n > 0 ? n : null,
-  });
+  quotaText.value = raw;
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    patchSettings({ quota: null });
+    return;
+  }
+  const n = Math.floor(Number(trimmed));
+  if (Number.isFinite(n) && n >= 1 && n <= 100000) {
+    patchSettings({ quota: n });
+  }
+}
+
+function commitQuotaBlur(): void {
+  const trimmed = quotaText.value.trim();
+  if (trimmed === "") {
+    quotaText.value = "";
+    if (settings.value.quota !== null) patchSettings({ quota: null });
+    return;
+  }
+  const n = Math.floor(Number(trimmed));
+  const clamped = Number.isFinite(n) && n > 0 ? Math.min(100000, Math.max(1, n)) : null;
+  quotaText.value = clamped !== null ? String(clamped) : "";
+  if (settings.value.quota !== clamped) {
+    patchSettings({ quota: clamped });
+  }
 }
 
 function reloadPage(): void {
@@ -279,6 +314,8 @@ function reloadPage(): void {
 }
 
 async function simpan(): Promise<void> {
+  commitCollectiveMaxBlur();
+  commitQuotaBlur();
   if (!validasi.value.ok) {
     tab.value = "pertanyaan";
     hasil.value = {
@@ -303,9 +340,6 @@ async function simpan(): Promise<void> {
     );
     if (r.ok) {
       revision.value = r.revision;
-      persistedBenefitKeys.value = (settings.value.ticketBenefitsConfig ?? []).map((b) =>
-        b.key.toLowerCase(),
-      );
       masalahServer.value = [];
       dispatch({ type: "saved" });
       hasil.value = { ok: true, message: r.message };
@@ -318,10 +352,13 @@ async function simpan(): Promise<void> {
       }
       hasil.value = { ok: false, message: r.message, conflict: r.conflict };
     }
-  } catch {
+  } catch (err) {
     hasil.value = {
       ok: false,
-      message: "Gagal menyimpan formulir. Periksa koneksi lalu coba lagi.",
+      message: parseAdminFetchError(
+        err,
+        "Gagal menyimpan formulir. Periksa koneksi lalu coba lagi.",
+      ).message,
     };
   } finally {
     pending.value = false;
@@ -777,9 +814,10 @@ async function simpan(): Promise<void> {
               inputmode="numeric"
               min="2"
               max="100"
-              :value="settings.collectiveMaxParticipants ?? 20"
+              :value="collectiveMaxText"
               :class="cn(kelasInputBuilder, 'mt-2 max-w-40')"
               @input="handleCollectiveMaxInput(($event.target as HTMLInputElement).value)"
+              @blur="commitCollectiveMaxBlur"
             >
           </div>
 
@@ -1042,7 +1080,7 @@ async function simpan(): Promise<void> {
             <div v-else class="mt-3 space-y-2.5">
               <div
                 v-for="(benefit, idx) in daftarKupon"
-                :key="idx"
+                :key="benefit.key"
                 class="flex items-center gap-2.5"
               >
                 <span
@@ -1184,9 +1222,10 @@ async function simpan(): Promise<void> {
             inputmode="numeric"
             min="1"
             max="100000"
-            :value="settings.quota ?? ''"
+            :value="quotaText"
             :class="cn(kelasInputBuilder, 'mt-2 max-w-48')"
             @input="handleQuotaInput(($event.target as HTMLInputElement).value)"
+            @blur="commitQuotaBlur"
           >
           <p class="mt-2 text-xs text-navy-500">
             Waktu buka &amp; tutup pendaftaran diatur di tab Detail (bagian Pendaftaran).

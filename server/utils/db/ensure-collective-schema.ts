@@ -29,13 +29,13 @@ async function isSchemaAlreadyComplete(): Promise<boolean> {
         WHERE TABLE_SCHEMA = DATABASE()
           AND (
             (TABLE_NAME = 'event_forms' AND COLUMN_NAME IN ('whatsapp_enabled', 'collective_enabled', 'collective_participants_question_id'))
-            OR (TABLE_NAME = 'form_responses' AND COLUMN_NAME = 'participant_count')
+            OR (TABLE_NAME = 'form_responses' AND COLUMN_NAME IN ('participant_count', 'idempotency_key'))
             OR (TABLE_NAME = 'event_tickets' AND COLUMN_NAME IN ('representative_name', 'participant_count'))
             OR (TABLE_NAME = 'ticket_benefits' AND COLUMN_NAME IN ('total_qty', 'claimed_qty'))
             OR (TABLE_NAME = 'events' AND COLUMN_NAME = 'ticket_design')
           )`,
     );
-    if (cols.length < 9) return false;
+    if (cols.length < 10) return false;
 
     const tables = await query<{ tbl: string }>(
       `SELECT TABLE_NAME AS tbl
@@ -134,6 +134,8 @@ export async function ensureExtendedFormTicketSchema(): Promise<void> {
         "ALTER TABLE ticket_benefits ADD COLUMN total_qty SMALLINT UNSIGNED NOT NULL DEFAULT 1 AFTER benefit_name",
         "ALTER TABLE ticket_benefits ADD COLUMN claimed_qty SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER total_qty",
         "ALTER TABLE events ADD COLUMN ticket_design VARCHAR(64) NOT NULL DEFAULT 'classic' AFTER registration_mode",
+        "ALTER TABLE form_responses ADD COLUMN idempotency_key VARCHAR(64) NULL AFTER dedupe_key",
+        "ALTER TABLE form_responses ADD UNIQUE KEY form_responses_idempotency_uq (form_id, idempotency_key)",
       ];
 
       for (const sql of statements) {

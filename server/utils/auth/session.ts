@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { deleteCookie, getCookie, getRequestHeader, setCookie, type H3Event } from "h3";
 
 import { execute, nowDb, query, queryOne, toMysqlDatetime } from "~~/server/utils/db";
-import { isDatabaseConfigured } from "~~/server/utils/env";
+import { getSiteUrl, isDatabaseConfigured } from "~~/server/utils/env";
 
 /**
  * Sesi login admin berbasis cookie + tabel admin_sessions.
@@ -13,7 +13,7 @@ import { isDatabaseConfigured } from "~~/server/utils/env";
  * - Cookie hanya berisi token acak 32 byte; database menyimpan hash
  *   SHA-256-nya. Isi database yang bocor tidak dapat dipakai sebagai sesi.
  * - Cookie: httpOnly (tak terbaca JavaScript), sameSite=lax (menahan CSRF
- *   lintas situs), secure di produksi (hanya lewat HTTPS).
+ *   lintas situs), secure bila berjalan di produksi / HTTPS.
  * - Sesi berlaku 7 hari dan bisa dicabut kapan saja dari database
  *   (logout, admin dinonaktifkan).
  */
@@ -23,6 +23,17 @@ const SESSION_DAYS = 7;
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
+}
+
+/** True bila cookie harus ditandai `Secure` (produksi, siteUrl HTTPS, atau proxy HTTPS). */
+export function isSecureCookieContext(event: H3Event): boolean {
+  if (process.env.NODE_ENV === "production") return true;
+  const forwardedProto = getRequestHeader(event, "x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwardedProto === "https") return true;
+  return getSiteUrl().startsWith("https://");
 }
 
 export async function createSession(event: H3Event, adminId: string): Promise<void> {
@@ -41,7 +52,7 @@ export async function createSession(event: H3Event, adminId: string): Promise<vo
   setCookie(event, SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isSecureCookieContext(event),
     path: "/",
     expires,
   });
@@ -67,7 +78,7 @@ export async function destroySession(event: H3Event): Promise<void> {
   deleteCookie(event, SESSION_COOKIE, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isSecureCookieContext(event),
     path: "/",
   });
 }
@@ -85,9 +96,30 @@ const WINDOW_MINUTES = 15;
 const MAX_FAILS_PER_EMAIL = 5;
 const MAX_FAILS_PER_IP = 20;
 
+/**
+ * Mengambil IP klien yang tahan spoofing `X-Forwarded-For` kiri di belakang Nginx:
+ * prioritaskan `cf-connecting-ip` / `x-real-ip` -> entri paling kanan `x-forwarded-for`
+ * -> `socket.remoteAddress`.
+ */
 export function getClientIp(event: H3Event): string {
-  const forwarded = getRequestHeader(event, "x-forwarded-for")?.split(",")[0]?.trim();
-  return (forwarded || getRequestHeader(event, "x-real-ip")?.trim() || "unknown").slice(0, 64);
+  const cfIp = getRequestHeader(event, "cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp.slice(0, 64);
+
+  const realIp = getRequestHeader(event, "x-real-ip")?.trim();
+  if (realIp) return realIp.slice(0, 64);
+
+  const xff = getRequestHeader(event, "x-forwarded-for");
+  if (xff) {
+    const parts = xff
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const rightmost = parts[parts.length - 1];
+    if (rightmost) return rightmost.slice(0, 64);
+  }
+
+  const socketIp = event.node?.req.socket?.remoteAddress?.trim();
+  return (socketIp || "unknown").slice(0, 64);
 }
 
 /** True bila email/IP ini sudah terlalu sering gagal dalam 15 menit terakhir. */

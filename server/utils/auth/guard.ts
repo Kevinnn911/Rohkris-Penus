@@ -13,7 +13,7 @@ import { isDatabaseConfigured } from "~~/server/utils/env";
  * - Sesi diverifikasi di SERVER terhadap tabel admin_sessions.
  * - Admin pemilik sesi harus berstatus AKTIF (is_active = 1) di admin_users.
  * - Setiap endpoint mutasi/pembacaan admin wajib memanggil requireAdminForApi /
- *   requireSuperAdminForApi / getAdminContext secara eksplisit.
+ *   requireRolesForApi / requireSuperAdminForApi / getAdminContext secara eksplisit.
  */
 
 export interface AdminContext {
@@ -55,16 +55,24 @@ export async function requireAdminForApi(event: H3Event): Promise<AdminContext> 
   return context;
 }
 
-/** Wajib super admin untuk pengelolaan daftar admin dan role. */
-export async function requireSuperAdminForApi(event: H3Event): Promise<AdminContext> {
+/** Wajib admin dengan salah satu role yang diizinkan. Melempar 403 bila tidak berwenang. */
+export async function requireRolesForApi(
+  event: H3Event,
+  ...roles: AdminRole[]
+): Promise<AdminContext> {
   const context = await requireAdminForApi(event);
-  if (context.admin.role !== "super_admin") {
+  if (!hasRole(context, ...roles)) {
     throw createError({
       statusCode: 403,
       statusMessage: "Akses ditolak",
     });
   }
   return context;
+}
+
+/** Wajib super admin untuk pengelolaan daftar admin dan role. */
+export async function requireSuperAdminForApi(event: H3Event): Promise<AdminContext> {
+  return requireRolesForApi(event, "super_admin");
 }
 
 /** Benar bila role termasuk yang diizinkan. */

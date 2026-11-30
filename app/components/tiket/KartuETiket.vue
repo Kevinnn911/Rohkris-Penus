@@ -155,7 +155,7 @@ function isBenefitFullyClaimed(benefit: KartuETiketBenefit): boolean {
       <img
         :src="cleanTicketImageUrl"
         :alt="`E-Tiket ${props.eventTitle} atas nama ${props.attendeeName} (${props.ticketCode})`"
-        class="block h-auto w-full select-none"
+        class="block h-auto w-full"
       >
       <span class="sr-only">
         Kode Tiket: {{ props.ticketCode }}. Peserta: {{ props.attendeeName }}. Kegiatan: {{ props.eventTitle }}.

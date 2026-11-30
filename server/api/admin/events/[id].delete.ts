@@ -4,14 +4,14 @@ import { defineEventHandler, getRouterParam } from "h3";
 
 import { gagal, pesanErrorDatabase, sukses } from "~~/server/utils/action-helpers";
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
-import { requireAdminForApi } from "~~/server/utils/auth/guard";
+import { requireRolesForApi } from "~~/server/utils/auth/guard";
 import { execute, queryOne } from "~~/server/utils/db";
 import { hapusFolderFormulir } from "~~/server/utils/forms/storage";
 import { hapusBerkasJikaTakTerpakai } from "~~/server/utils/uploads";
 
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event);
-  await requireAdminForApi(event);
+  await requireRolesForApi(event, "super_admin", "admin");
 
   const id = getRouterParam(event, "id") ?? "";
 
@@ -24,7 +24,10 @@ export default defineEventHandler(async (event) => {
     formId =
       (await queryOne<{ id: string }>("SELECT id FROM event_forms WHERE event_id = ?", [id]).catch(() => null))?.id ??
       null;
-    await execute("DELETE FROM events WHERE id = ?", [id]);
+    const affected = await execute("DELETE FROM events WHERE id = ?", [id]);
+    if (affected === 0) {
+      return gagal("Kegiatan tidak ditemukan atau sudah dihapus.");
+    }
   } catch (error) {
     return gagal(pesanErrorDatabase(error));
   }

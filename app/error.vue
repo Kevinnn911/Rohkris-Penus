@@ -32,6 +32,14 @@ onMounted(() => {
 function handleReset(redirect = "/") {
   clearError({ redirect });
 }
+
+function handleRetry() {
+  if (import.meta.client) {
+    window.location.reload();
+    return;
+  }
+  clearError();
+}
 </script>
 
 <template>
@@ -76,7 +84,7 @@ function handleReset(redirect = "/") {
     </section>
   </main>
 
-  <div v-else class="flex min-h-dvh flex-col bg-ivory-100 p-3 sm:p-5">
+  <main v-else class="flex min-h-dvh flex-col bg-ivory-100 p-3 sm:p-5">
     <section class="relative isolate mx-auto flex w-full max-w-7xl flex-1 flex-col items-center justify-center overflow-hidden rounded-hero bg-mist px-5 py-16 text-center sm:px-8 sm:py-20">
       <SiteHeroBackdrop variant="subtle" />
 
@@ -97,7 +105,7 @@ function handleReset(redirect = "/") {
         </p>
 
         <div class="mt-10 flex flex-wrap justify-center gap-3">
-          <UiButton type="button" variant="primary" size="lg" @click="handleReset('/')">
+          <UiButton type="button" variant="primary" size="lg" @click="handleRetry">
             Coba lagi
           </UiButton>
           <a
@@ -111,5 +119,5 @@ function handleReset(redirect = "/") {
         </div>
       </div>
     </section>
-  </div>
+  </main>
 </template>

@@ -16,7 +16,7 @@ module.exports = {
       exec_mode: "fork",
       instances: 1,
       node_args: "--env-file-if-exists=.env --env-file-if-exists=.env.local",
-      max_memory_restart: "512M",
+      max_memory_restart: "1G",
       autorestart: true,
       watch: false,
       env: {

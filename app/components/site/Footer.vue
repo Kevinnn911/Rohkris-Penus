@@ -34,7 +34,7 @@ const JELAJAHI = [
 ] as const;
 
 const TEPI = "px-7 sm:px-10 lg:px-14";
-const year = 2026;
+const year = Math.max(2026, new Date().getFullYear());
 
 const socials = computed(() =>
   SOCIAL_ITEMS.flatMap((item) => {
@@ -42,6 +42,13 @@ const socials = computed(() =>
     return href ? [{ ...item, href }] : [];
   }),
 );
+
+const telHref = computed(() => {
+  const raw = props.settings.contact_phone?.trim();
+  if (!raw) return null;
+  const cleaned = raw.replace(/[^+\d]/g, "");
+  return cleaned.length >= 6 ? `tel:${cleaned}` : null;
+});
 </script>
 
 <template>
@@ -95,9 +102,12 @@ const socials = computed(() =>
 
         <nav aria-label="Tautan halaman" class="md:col-span-3">
           <h2 class="text-sm font-semibold text-white">Jelajahi</h2>
-          <ul class="mt-5 space-y-3 text-sm">
+          <ul class="mt-4 space-y-0.5 text-sm">
             <li v-for="item in JELAJAHI" :key="item.href">
-              <NuxtLink :to="item.href" class="text-white/70 transition-colors hover:text-white">
+              <NuxtLink
+                :to="item.href"
+                class="inline-flex min-h-10 items-center text-white/75 transition-colors hover:text-white"
+              >
                 {{ item.label }}
               </NuxtLink>
             </li>
@@ -106,24 +116,34 @@ const socials = computed(() =>
 
         <div class="md:col-span-4">
           <h2 class="text-sm font-semibold text-white">Kontak</h2>
-          <ul class="mt-5 space-y-3 text-sm">
+          <ul class="mt-4 space-y-1 text-sm">
             <li v-if="props.settings.contact_email">
               <a
                 :href="`mailto:${props.settings.contact_email}`"
-                class="inline-flex items-center gap-2.5 text-white/70 transition-colors hover:text-white"
+                class="inline-flex min-h-10 max-w-full items-center gap-2.5 text-white/75 transition-colors hover:text-white"
               >
-                <UiIcon name="mail" class="size-4 text-white/50" />
-                {{ props.settings.contact_email }}
+                <UiIcon name="mail" class="size-4 shrink-0 text-white/50" />
+                <span class="min-w-0 [overflow-wrap:anywhere]">{{ props.settings.contact_email }}</span>
               </a>
             </li>
-            <li v-if="props.settings.contact_phone" class="inline-flex items-center gap-2.5 text-white/70">
-              <UiIcon name="phone" class="size-4 text-white/50" />
-              {{ props.settings.contact_phone }}
+            <li v-if="props.settings.contact_phone">
+              <a
+                v-if="telHref"
+                :href="telHref"
+                class="inline-flex min-h-10 max-w-full items-center gap-2.5 text-white/75 transition-colors hover:text-white"
+              >
+                <UiIcon name="phone" class="size-4 shrink-0 text-white/50" />
+                <span class="min-w-0 [overflow-wrap:anywhere]">{{ props.settings.contact_phone }}</span>
+              </a>
+              <span v-else class="inline-flex min-h-10 items-center gap-2.5 text-white/75">
+                <UiIcon name="phone" class="size-4 shrink-0 text-white/50" />
+                <span class="min-w-0 [overflow-wrap:anywhere]">{{ props.settings.contact_phone }}</span>
+              </span>
             </li>
             <li>
               <NuxtLink
                 to="/kontak"
-                class="group inline-flex items-center gap-1.5 font-semibold text-white transition-colors hover:text-gold-300"
+                class="group inline-flex min-h-10 items-center gap-1.5 font-semibold text-white transition-colors hover:text-gold-300"
               >
                 Halaman kontak
                 <UiIcon

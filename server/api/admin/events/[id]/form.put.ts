@@ -9,7 +9,7 @@ import { allQuestions, type FormDefinition } from "#shared/types/forms";
 import { countQuestions, formSettingsSchema, parseDefinition } from "#shared/utils/forms/definition-schema";
 import { pesanErrorDatabase } from "~~/server/utils/action-helpers";
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
-import { requireAdminForApi } from "~~/server/utils/auth/guard";
+import { requireRolesForApi } from "~~/server/utils/auth/guard";
 import { readDefinition } from "~~/server/utils/data/forms";
 import { newId, transaction } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
@@ -34,7 +34,7 @@ function hashDefinisi(def: FormDefinition): string {
 
 export default defineEventHandler(async (event): Promise<SimpanFormulirResult> => {
   assertSameOrigin(event);
-  const auth = await requireAdminForApi(event);
+  const auth = await requireRolesForApi(event, "super_admin", "admin");
 
   const eventId = getRouterParam(event, "id") ?? "";
   const raw = await parseJsonOrFormBody<Record<string, unknown>>(event);
@@ -190,9 +190,44 @@ export default defineEventHandler(async (event): Promise<SimpanFormulirResult> =
         }
       }
 
+      const oldTicketMode = lama.collective_ticket_mode ?? "group_single";
+      const newTicketMode = s.collectiveTicketMode ?? "group_single";
+      if (lama.response_count > 0 && oldTicketMode !== newTicketMode) {
+        const [activeCheckins] = await tx.query<{ n: number }>(
+          `SELECT COUNT(*) AS n
+             FROM event_tickets t
+            WHERE t.event_id = ?
+              AND (
+                t.checkin_status = 'attended'
+                OR EXISTS (SELECT 1 FROM ticket_participants tp WHERE tp.ticket_id = t.id AND tp.checkin_status = 'attended')
+                OR EXISTS (SELECT 1 FROM ticket_benefits tb WHERE tb.ticket_id = t.id AND (tb.status = 'claimed' OR tb.claimed_qty > 0))
+              )`,
+          [eventId],
+        );
+        if (Number(activeCheckins?.n ?? 0) > 0) {
+          return {
+            ok: false,
+            message:
+              "Model penerbitan E-Tiket rombongan tidak dapat diubah karena sudah ada peserta yang melakukan check-in atau menukar kupon.",
+          } as const;
+        }
+      }
+
       const berubah = lama.definition_hash !== hash;
       const versi = berubah ? lama.version + 1 : lama.version;
       const revisi = lama.revision + 1;
+
+      const benefitsChanged =
+        (lama.ticket_benefits_config ?? "[]") !== kolom.ticket_benefits_config;
+      const collectiveConfigChanged =
+        Boolean(lama.ticket_enabled) !== Boolean(s.ticketEnabled) ||
+        (lama.ticket_name_question_id ?? null) !== kolom.ticket_name_question_id ||
+        Boolean(lama.collective_enabled) !== Boolean(s.collectiveEnabled) ||
+        oldTicketMode !== newTicketMode ||
+        (lama.collective_rep_phone_question_id ?? null) !==
+          kolom.collective_rep_phone_question_id ||
+        (lama.collective_participants_question_id ?? null) !==
+          kolom.collective_participants_question_id;
 
       await tx.execute(
         `UPDATE event_forms SET definition = ?, definition_hash = ?, version = ?, revision = ?,
@@ -240,22 +275,26 @@ export default defineEventHandler(async (event): Promise<SimpanFormulirResult> =
         );
       }
 
-      await syncCollectiveTicketsForEventInTx(tx, {
-        eventId,
-        eventSlug: eventRow.slug,
-        formId: lama.id,
-        definition,
-        ticketEnabled: s.ticketEnabled,
-        ticketNameQuestionId: s.ticketNameQuestionId ?? null,
-        collectiveEnabled: s.collectiveEnabled,
-        collectiveTicketMode: s.collectiveTicketMode,
-        collectiveRepPhoneQuestionId: s.collectiveRepPhoneQuestionId,
-        collectiveParticipantsQuestionId: s.collectiveParticipantsQuestionId,
-        benefits: s.ticketBenefitsConfig ?? [],
-        makeId: newId,
-      });
+      if (collectiveConfigChanged) {
+        await syncCollectiveTicketsForEventInTx(tx, {
+          eventId,
+          eventSlug: eventRow.slug,
+          formId: lama.id,
+          definition,
+          ticketEnabled: s.ticketEnabled,
+          ticketNameQuestionId: s.ticketNameQuestionId ?? null,
+          collectiveEnabled: s.collectiveEnabled,
+          collectiveTicketMode: s.collectiveTicketMode,
+          collectiveRepPhoneQuestionId: s.collectiveRepPhoneQuestionId,
+          collectiveParticipantsQuestionId: s.collectiveParticipantsQuestionId,
+          benefits: s.ticketBenefitsConfig ?? [],
+          makeId: newId,
+        });
+      }
 
-      await syncEventTicketBenefitsInTx(tx, eventId, s.ticketBenefitsConfig ?? [], newId);
+      if (benefitsChanged || collectiveConfigChanged) {
+        await syncEventTicketBenefitsInTx(tx, eventId, s.ticketBenefitsConfig ?? [], newId);
+      }
 
       return { ok: true, message: "Formulir disimpan.", revision: revisi, version: versi } as const;
     });

@@ -11,6 +11,9 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
 };
 
+export const BASELINE_CSP_HEADER =
+  "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function isUsableHost(value: string | undefined): value is string {
@@ -23,6 +26,17 @@ function getSafeSiteHost(): string {
   } catch {
     return "";
   }
+}
+
+function resolveExpectedHost(event: H3Event): string {
+  const forwardedHost = getRequestHeader(event, "x-forwarded-host")?.split(",")[0]?.trim();
+  const hostHeader = getRequestHeader(event, "host")?.trim();
+  const requestUrl = getRequestURL(event);
+
+  if (isUsableHost(forwardedHost)) return forwardedHost;
+  if (isUsableHost(hostHeader)) return hostHeader;
+  if (!forwardedHost && !hostHeader && isUsableHost(requestUrl.host)) return requestUrl.host;
+  return getSafeSiteHost();
 }
 
 /**
@@ -58,54 +72,72 @@ export function getPublicOrigin(event: H3Event): string {
   return getSiteUrl();
 }
 
+function throwCrossOriginError(): never {
+  throw createError({
+    statusCode: 403,
+    statusMessage: "Permintaan lintas origin ditolak",
+  });
+}
+
+function assertUrlMatchesExpectedHost(
+  rawUrl: string,
+  expectedHost: string,
+  requireHttps: boolean,
+): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throwCrossOriginError();
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throwCrossOriginError();
+  }
+
+  if (
+    requireHttps &&
+    parsed.protocol !== "https:" &&
+    parsed.hostname !== "localhost" &&
+    parsed.hostname !== "127.0.0.1"
+  ) {
+    throwCrossOriginError();
+  }
+
+  if (!expectedHost || parsed.host.toLowerCase() !== expectedHost.toLowerCase()) {
+    throwCrossOriginError();
+  }
+}
+
 /**
  * Pemeriksaan CSRF same-origin untuk metode mutasi (`POST`, `PUT`, `PATCH`, `DELETE`).
- * Bila header `Origin` dikirim oleh browser, memverifikasi `origin.host === expectedHost`.
+ * Memeriksa `Sec-Fetch-Site`, `Origin`, dan fallback `Referer` terhadap host/protokol yang sah.
  */
 export function assertSameOrigin(event: H3Event): void {
   const method = getMethod(event).toUpperCase();
   if (!MUTATING_METHODS.has(method)) return;
 
+  const secFetchSite = getRequestHeader(event, "sec-fetch-site")?.trim().toLowerCase();
+  if (secFetchSite === "cross-site") {
+    throwCrossOriginError();
+  }
+
+  const forwardedProto = getRequestHeader(event, "x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  const requireHttps = process.env.NODE_ENV === "production" && forwardedProto === "https";
+  const expectedHost = resolveExpectedHost(event);
+
   const originHeader = getRequestHeader(event, "origin")?.trim();
-  if (!originHeader) return;
-
-  let parsedOrigin: URL;
-  try {
-    parsedOrigin = new URL(originHeader);
-  } catch {
-    throw createError({
-      statusCode: 403,
-      statusMessage: "Permintaan lintas origin ditolak",
-    });
+  if (originHeader) {
+    assertUrlMatchesExpectedHost(originHeader, expectedHost, requireHttps);
+    return;
   }
 
-  if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
-    throw createError({
-      statusCode: 403,
-      statusMessage: "Permintaan lintas origin ditolak",
-    });
-  }
-
-  const forwardedHost = getRequestHeader(event, "x-forwarded-host")?.split(",")[0]?.trim();
-  const hostHeader = getRequestHeader(event, "host")?.trim();
-  const requestUrl = getRequestURL(event);
-
-  let expectedHost = "";
-  if (isUsableHost(forwardedHost)) {
-    expectedHost = forwardedHost;
-  } else if (isUsableHost(hostHeader)) {
-    expectedHost = hostHeader;
-  } else if (!forwardedHost && !hostHeader && isUsableHost(requestUrl.host)) {
-    expectedHost = requestUrl.host;
-  } else {
-    expectedHost = getSafeSiteHost();
-  }
-
-  if (!expectedHost || parsedOrigin.host.toLowerCase() !== expectedHost.toLowerCase()) {
-    throw createError({
-      statusCode: 403,
-      statusMessage: "Permintaan lintas origin ditolak",
-    });
+  const refererHeader = getRequestHeader(event, "referer")?.trim();
+  if (refererHeader) {
+    assertUrlMatchesExpectedHost(refererHeader, expectedHost, requireHttps);
   }
 }
 
@@ -114,6 +146,7 @@ export type AdminGateDecision = "allow" | "redirect_gate" | "not_found";
 /**
  * Menentukan apakah path harus diberi header `Cache-Control: private, no-store, max-age=0`
  * (case-insensitive agar konsisten dengan routing Vue Router).
+ * Mencakup panel admin, auth, API publik formulir/tiket, serta halaman PII tiket & daftar.
  */
 export function isNoStorePath(pathname: string): boolean {
   const path = pathname.replace(/\/+/g, "/").toLowerCase();
@@ -123,7 +156,12 @@ export function isNoStorePath(pathname: string): boolean {
     path === "/api/admin" ||
     path.startsWith("/api/admin/") ||
     path === "/api/auth" ||
-    path.startsWith("/api/auth/")
+    path.startsWith("/api/auth/") ||
+    path === "/tiket" ||
+    path.startsWith("/tiket/") ||
+    path.startsWith("/api/public/tickets/") ||
+    path.startsWith("/api/public/forms/") ||
+    /^\/kegiatan\/[^/]+\/daftar(?:\/|$)/.test(path)
   );
 }
 

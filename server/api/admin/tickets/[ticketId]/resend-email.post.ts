@@ -12,7 +12,7 @@ import type { FormDefinition, StoredAnswers } from "#shared/types/forms";
 import { formatRentangKegiatan, formatTanggal } from "#shared/utils/date";
 import { resolveWhatsappInvite } from "#shared/utils/forms/whatsapp";
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
-import { requireAdminForApi } from "~~/server/utils/auth/guard";
+import { requireRolesForApi } from "~~/server/utils/auth/guard";
 import { readDefinition } from "~~/server/utils/data/forms";
 import { getSiteSettings } from "~~/server/utils/data/public";
 import { execute, nowDb, query, queryOne } from "~~/server/utils/db";
@@ -33,13 +33,13 @@ import {
 
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event);
-  await requireAdminForApi(event);
+  await requireRolesForApi(event, "super_admin", "admin");
   await ensureExtendedFormTicketSchema();
 
   const ticketId = getRouterParam(event, "ticketId") ?? "";
 
   if (!isEmailConfigured()) {
-    return { ok: false, message: "Pengiriman email belum dikonfigurasi pada server (cek .env.local)." };
+    return { ok: false, message: "Pengiriman email belum dikonfigurasi pada server." };
   }
 
   const ticket = await getTicketById(ticketId);
@@ -96,6 +96,7 @@ export default defineEventHandler(async (event) => {
         attendeeEmail: st.attendee_email ?? recipientEmail,
         attendeePhone: st.representative_phone ?? fallbackPhone,
         attendeeOrg: resolveAttendeeOrg(answers, definition, st.attendee_name),
+        representativeName: st.representative_name ?? null,
         representativePhone: st.representative_phone ?? null,
         participantCount: Math.max(
           1,
@@ -153,7 +154,7 @@ export default defineEventHandler(async (event) => {
     console.error("Gagal mengirim ulang tiket email:", err);
     return {
       ok: false,
-      message: (err as Error).message || "Gagal memproses pengiriman email tiket.",
+      message: "Gagal memproses pengiriman email tiket. Silakan coba lagi beberapa saat lagi.",
     };
   }
 });

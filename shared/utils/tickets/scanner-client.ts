@@ -87,11 +87,14 @@ function cropSubRegion(
  * Memindai piksel RGBA untuk menemukan QR Code maupun 1D Barcode Code-128B.
  * Juga memeriksa area stub kanan bila gambar yang dipindai adalah kartu tiket utuh.
  */
-export function decodeTicketFromImageData(imageData: {
-  data: Uint8ClampedArray;
-  width: number;
-  height: number;
-}): string | null {
+export function decodeTicketFromImageData(
+  imageData: {
+    data: Uint8ClampedArray;
+    width: number;
+    height: number;
+  },
+  options?: { liveVideo?: boolean },
+): string | null {
   const { data, width, height } = imageData;
   if (width < 24 || height < 24) return null;
 
@@ -105,6 +108,11 @@ export function decodeTicketFromImageData(imageData: {
   const code128Full = decodeCode128FromRgba(data, width, height);
   if (code128Full) {
     return code128Full;
+  }
+
+  // Pada mode kamera langsung (liveVideo), lewati crop kartu penuh agar CPU iOS/Firefox tidak membeku.
+  if (options?.liveVideo) {
+    return null;
   }
 
   // 3. Jika gambar lebar (misal kartu E-Tiket penuh 1800x760 atau tangkapan layar penuh),
@@ -183,7 +191,7 @@ export async function decodeTicketFromVideoFrame(
     }
   }
 
-  const maxDim = 960;
+  const maxDim = 720;
   const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
   const targetW = Math.max(64, Math.round(video.videoWidth * scale));
   const targetH = Math.max(64, Math.round(video.videoHeight * scale));
@@ -197,7 +205,7 @@ export async function decodeTicketFromVideoFrame(
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(video, 0, 0, targetW, targetH);
   const imageData = ctx.getImageData(0, 0, targetW, targetH);
-  return decodeTicketFromImageData(imageData);
+  return decodeTicketFromImageData(imageData, { liveVideo: true });
 }
 
 /**

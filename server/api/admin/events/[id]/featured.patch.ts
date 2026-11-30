@@ -22,11 +22,13 @@ export default defineEventHandler(async (event) => {
         : readBodyBoolean(raw, "featured");
 
   try {
-    await execute("UPDATE events SET is_featured = ?, updated_by = ? WHERE id = ?", [
-      unggulan ? 1 : 0,
-      auth.admin.id,
-      id,
-    ]);
+    const affected = await execute(
+      "UPDATE events SET is_featured = ?, updated_by = ? WHERE id = ?",
+      [unggulan ? 1 : 0, auth.admin.id, id],
+    );
+    if (affected === 0) {
+      return gagal("Kegiatan tidak ditemukan.");
+    }
   } catch (error) {
     return gagal(pesanErrorDatabase(error));
   }

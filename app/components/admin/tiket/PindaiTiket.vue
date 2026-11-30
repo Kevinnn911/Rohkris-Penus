@@ -29,21 +29,30 @@ const props = withDefaults(
 const manualInput = ref("");
 const inputRef = ref<HTMLInputElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
+const resultPanelRef = ref<HTMLDivElement | null>(null);
 
 const scanResult = ref<TicketScanResult | null>(null);
 const history = ref<ScanHistoryItem[]>([]);
 const pending = ref(false);
+const lastScannedRaw = ref<string | null>(null);
+const lastDismissedRaw = ref<string | null>(null);
+const lastDismissedAt = ref(0);
 const feedbackAksi = ref<{ ok: boolean; message: string } | null>(null);
 
-const scannerPaused = computed(() => Boolean(scanResult.value));
+const SAME_CODE_COOLDOWN_MS = 2_500;
+const INSPECT_TIMEOUT_MS = 10_000;
+
+const scannerPaused = computed(() => Boolean(scanResult.value) || pending.value);
 
 const {
   kameraAktif,
+  memulaiKamera,
   daftarKamera,
   selectedDeviceId,
   galatKamera,
   memprosesGambar,
   videoRef,
+  unlockAudio,
   playAudioTone,
   toggleKamera,
   gantiKamera,
@@ -52,12 +61,25 @@ const {
 } = useTicketScanner({
   paused: scannerPaused,
   onDetected: (rawText) => {
-    void prosesScan(rawText);
+    const clean = rawText.trim();
+    if (
+      clean &&
+      lastDismissedRaw.value === clean &&
+      Date.now() - lastDismissedAt.value < SAME_CODE_COOLDOWN_MS
+    ) {
+      return;
+    }
+    void prosesScan(rawText, { fromCamera: true });
   },
 });
 
+function isDesktopFinePointer(): boolean {
+  if (!import.meta.client || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(pointer: fine)").matches;
+}
+
 function focusManualInput(): void {
-  if (!scanResult.value && inputRef.value) {
+  if (!scanResult.value && !kameraAktif.value && isDesktopFinePointer() && inputRef.value) {
     inputRef.value.focus();
   }
 }
@@ -70,6 +92,12 @@ watch(scanResult, (val) => {
   if (!val) {
     void nextTick(() => {
       focusManualInput();
+    });
+    return;
+  }
+  if (import.meta.client && window.innerWidth < 1024) {
+    void nextTick(() => {
+      resultPanelRef.value?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
   }
 });
@@ -89,13 +117,40 @@ function formatJamMenit(iso: string): string {
   });
 }
 
-async function prosesScan(rawText: string): Promise<void> {
+async function refreshActiveTicket(ticketCode: string): Promise<void> {
+  try {
+    const res = await $fetch<TicketScanResult>("/api/admin/tickets/inspect", {
+      method: "POST",
+      body: {
+        scannedText: ticketCode,
+        expectedEventId: props.eventId,
+      },
+    });
+    if (res.ok) {
+      scanResult.value = res;
+    }
+  } catch {
+    // Abaikan jika refresh diam-diam gagal
+  }
+}
+
+async function prosesScan(
+  rawText: string,
+  opts?: { fromCamera?: boolean },
+): Promise<void> {
   const trimmed = rawText.trim();
   if (!trimmed || pending.value) return;
 
+  if (!opts?.fromCamera) {
+    unlockAudio();
+  }
+
   feedbackAksi.value = null;
   pending.value = true;
-  manualInput.value = "";
+  lastScannedRaw.value = trimmed;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), INSPECT_TIMEOUT_MS);
 
   try {
     const res = await $fetch<TicketScanResult>("/api/admin/tickets/inspect", {
@@ -104,10 +159,12 @@ async function prosesScan(rawText: string): Promise<void> {
         scannedText: trimmed,
         expectedEventId: props.eventId,
       },
+      signal: controller.signal,
     });
     scanResult.value = res;
 
     if (res.ok) {
+      manualInput.value = "";
       if (res.status === "already_checked_in") {
         playAudioTone("warning");
       } else {
@@ -135,13 +192,21 @@ async function prosesScan(rawText: string): Promise<void> {
     } else {
       playAudioTone("error");
     }
-  } catch {
+  } catch (err) {
     playAudioTone("error");
+    const isAbort = (err as { name?: string })?.name === "AbortError";
+    const parsed = parseAdminFetchError(
+      err,
+      isAbort
+        ? "Server tidak merespons dalam 10 detik. Periksa koneksi Wi-Fi lalu tekan Coba Lagi."
+        : "Gagal menghubungi server pemindai. Periksa koneksi lalu coba lagi.",
+    );
     scanResult.value = {
       ok: false,
-      message: "Gagal menghubungi server pemindai. Periksa koneksi lalu coba lagi.",
+      message: parsed.message,
     };
   } finally {
+    clearTimeout(timeoutId);
     pending.value = false;
   }
 }
@@ -179,6 +244,7 @@ async function handleUnggahGambarTiket(event: Event): Promise<void> {
 async function handleCheckin(): Promise<void> {
   if (!scanResult.value || !scanResult.value.ok) return;
   const ticketId = scanResult.value.ticket.id;
+  const ticketCode = scanResult.value.ticket.ticketCode;
   pending.value = true;
   try {
     const res = await $fetch<{ ok: boolean; message: string; checkinAt?: string }>(
@@ -203,9 +269,15 @@ async function handleCheckin(): Promise<void> {
           })),
         },
       };
+    } else if (!res.ok) {
+      playAudioTone("warning");
+      await refreshActiveTicket(ticketCode);
     }
-  } catch {
-    feedbackAksi.value = { ok: false, message: "Gagal mengonfirmasi presensi." };
+  } catch (err) {
+    feedbackAksi.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal mengonfirmasi presensi.").message,
+    };
   } finally {
     pending.value = false;
   }
@@ -214,6 +286,7 @@ async function handleCheckin(): Promise<void> {
 async function handleMemberCheckin(participantId: string): Promise<void> {
   if (!scanResult.value || !scanResult.value.ok) return;
   const ticketId = scanResult.value.ticket.id;
+  const ticketCode = scanResult.value.ticket.ticketCode;
   pending.value = true;
   try {
     const res = await $fetch<{ ok: boolean; message: string; allAttended?: boolean }>(
@@ -242,9 +315,15 @@ async function handleMemberCheckin(participantId: string): Promise<void> {
           participants: updatedParticipants,
         },
       };
+    } else if (!res.ok) {
+      playAudioTone("warning");
+      await refreshActiveTicket(ticketCode);
     }
-  } catch {
-    feedbackAksi.value = { ok: false, message: "Gagal mencatat kehadiran anggota." };
+  } catch (err) {
+    feedbackAksi.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal mencatat kehadiran anggota.").message,
+    };
   } finally {
     pending.value = false;
   }
@@ -253,6 +332,7 @@ async function handleMemberCheckin(participantId: string): Promise<void> {
 async function handleClaimBenefit(benefitKey: string, qty: number | "all" = 1): Promise<void> {
   if (!scanResult.value || !scanResult.value.ok) return;
   const ticketId = scanResult.value.ticket.id;
+  const ticketCode = scanResult.value.ticket.ticketCode;
   pending.value = true;
   try {
     const res = await $fetch<{
@@ -291,9 +371,15 @@ async function handleClaimBenefit(benefitKey: string, qty: number | "all" = 1): 
           }),
         },
       };
+    } else if (!res.ok) {
+      playAudioTone("warning");
+      await refreshActiveTicket(ticketCode);
     }
-  } catch {
-    feedbackAksi.value = { ok: false, message: "Gagal memproses penukaran kupon." };
+  } catch (err) {
+    feedbackAksi.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal memproses penukaran kupon.").message,
+    };
   } finally {
     pending.value = false;
   }
@@ -302,6 +388,7 @@ async function handleClaimBenefit(benefitKey: string, qty: number | "all" = 1): 
 async function handleClaimAll(): Promise<void> {
   if (!scanResult.value || !scanResult.value.ok) return;
   const ticketId = scanResult.value.ticket.id;
+  const ticketCode = scanResult.value.ticket.ticketCode;
   pending.value = true;
   try {
     const res = await $fetch<{ ok: boolean; message: string }>(
@@ -332,19 +419,35 @@ async function handleClaimAll(): Promise<void> {
           })),
         },
       };
+    } else if (!res.ok) {
+      playAudioTone("warning");
+      await refreshActiveTicket(ticketCode);
     }
-  } catch {
-    feedbackAksi.value = { ok: false, message: "Gagal mengonfirmasi semua sekaligus." };
+  } catch (err) {
+    feedbackAksi.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal mengonfirmasi semua sekaligus.").message,
+    };
   } finally {
     pending.value = false;
   }
 }
 
 function resetPemindai(): void {
+  if (lastScannedRaw.value) {
+    lastDismissedRaw.value = lastScannedRaw.value;
+    lastDismissedAt.value = Date.now();
+  }
   scanResult.value = null;
   feedbackAksi.value = null;
   manualInput.value = "";
   focusManualInput();
+}
+
+function cobaLagiScan(): void {
+  if (!lastScannedRaw.value) return;
+  scanResult.value = null;
+  void prosesScan(lastScannedRaw.value);
 }
 
 const activeTicket = computed(() =>
@@ -406,16 +509,18 @@ const hasPendingActions = computed(() => {
             <button
               v-if="kameraAktif"
               type="button"
-              class="rounded-full px-2.5 py-1 text-xs font-medium text-navy-700 ring-1 ring-inset ring-navy-200 hover:bg-navy-50"
+              :disabled="memulaiKamera"
+              class="min-h-11 rounded-full px-3.5 py-2 text-xs font-medium text-navy-700 ring-1 ring-inset ring-navy-200 hover:bg-navy-50 disabled:opacity-50"
               @click="gantiKamera"
             >
               Balik Kamera
             </button>
             <button
               type="button"
+              :disabled="memulaiKamera"
               :class="
                 cn(
-                  'pressable rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-sm transition-colors',
+                  'pressable min-h-11 rounded-full px-4 py-2 text-xs font-semibold shadow-sm transition-colors disabled:opacity-60',
                   kameraAktif
                     ? 'bg-danger-600 text-white hover:bg-danger-700'
                     : 'bg-navy-950 text-white hover:bg-navy-900',
@@ -423,7 +528,13 @@ const hasPendingActions = computed(() => {
               "
               @click="toggleKamera"
             >
-              {{ kameraAktif ? "Matikan Kamera" : "Nyalakan Kamera" }}
+              {{
+                memulaiKamera
+                  ? "Menyalakan..."
+                  : kameraAktif
+                    ? "Matikan Kamera"
+                    : "Nyalakan Kamera"
+              }}
             </button>
           </div>
         </div>
@@ -450,13 +561,18 @@ const hasPendingActions = computed(() => {
           {{ galatKamera }}
         </p>
 
-        <!-- Video Preview -->
+        <!-- Video Preview (tanpa display:none agar iOS Safari tidak membeku hitam) -->
         <div class="relative mt-4 aspect-[4/3] w-full overflow-hidden rounded-2xl bg-navy-950">
           <video
             ref="videoRef"
             playsinline
             muted
-            :class="cn('h-full w-full object-cover', !kameraAktif && 'hidden')"
+            :class="
+              cn(
+                'h-full w-full object-cover transition-opacity duration-150',
+                kameraAktif ? 'opacity-100' : 'pointer-events-none opacity-0',
+              )
+            "
           />
           <div
             v-if="kameraAktif"
@@ -469,7 +585,7 @@ const hasPendingActions = computed(() => {
           </div>
           <div
             v-else
-            class="flex h-full flex-col items-center justify-center p-6 text-center text-navy-300"
+            class="absolute inset-0 flex h-full flex-col items-center justify-center p-6 text-center text-navy-300"
           >
             <UiIcon name="ticket" class="size-10 text-navy-400" />
             <p class="mt-2 text-sm font-medium text-white">Kamera belum dinyalakan</p>
@@ -589,7 +705,10 @@ const hasPendingActions = computed(() => {
     </div>
 
     <!-- Kolom Kanan: Hasil Pindaian, Presensi Rombongan, & Penukaran Kupon -->
-    <div class="space-y-6 lg:col-span-7">
+    <div
+      ref="resultPanelRef"
+      :class="cn('space-y-6 lg:col-span-7', (scanResult || pending) && 'order-first lg:order-none')"
+    >
       <div
         v-if="feedbackAksi"
         :role="feedbackAksi.ok ? 'status' : 'alert'"
@@ -610,7 +729,19 @@ const hasPendingActions = computed(() => {
       </div>
 
       <div
-        v-if="!scanResult"
+        v-if="pending && !scanResult"
+        role="status"
+        class="flex flex-col items-center justify-center rounded-3xl border border-navy-200 bg-white p-12 text-center shadow-sm"
+      >
+        <div class="size-10 animate-spin rounded-full border-4 border-navy-200 border-t-navy-950" />
+        <h3 class="mt-4 text-lg font-bold text-navy-950">Memverifikasi Tiket...</h3>
+        <p class="mt-1 max-w-sm text-sm text-navy-600">
+          Sedang memeriksa tanda tangan QR dan status kehadiran di server.
+        </p>
+      </div>
+
+      <div
+        v-else-if="!scanResult"
         class="flex flex-col items-center justify-center rounded-3xl border border-dashed border-navy-300 bg-white p-12 text-center shadow-sm"
       >
         <div class="rounded-full bg-navy-50 p-4">
@@ -636,7 +767,16 @@ const hasPendingActions = computed(() => {
             </span>
             <h3 class="mt-2 text-xl font-bold text-navy-950">Pemeriksaan Gagal</h3>
             <p class="mt-1 text-sm leading-relaxed text-danger-700">{{ scanResult.message }}</p>
-            <div class="mt-6">
+            <div class="mt-6 flex flex-wrap gap-2.5">
+              <UiButton
+                v-if="lastScannedRaw"
+                type="button"
+                variant="primary"
+                :disabled="pending"
+                @click="cobaLagiScan"
+              >
+                Coba Lagi
+              </UiButton>
               <UiButton type="button" variant="secondary" @click="resetPemindai">
                 Pindai Tiket Berikutnya
               </UiButton>

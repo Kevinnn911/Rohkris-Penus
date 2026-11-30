@@ -1,12 +1,14 @@
 <!-- File: app/components/formulir/InputPertanyaan.vue -->
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed, ref, useId } from "vue";
 
-import type {
-  AnswerValue,
-  CheckboxesAnswer,
-  ChoiceAnswer,
-  Question,
+import {
+  FORM_LIMITS,
+  type AnswerValue,
+  type CheckboxesAnswer,
+  type ChoiceAnswer,
+  type FileKind,
+  type Question,
 } from "#shared/types/forms";
 import type { BerkasLama } from "#shared/types/formulir-publik";
 import { acceptAttribute, FILE_KIND_LABEL, formatUkuran } from "#shared/utils/forms/file-ui";
@@ -18,12 +20,14 @@ const props = withDefaults(
     error?: string;
     files?: File[];
     keptFiles?: BerkasLama[];
+    totalOtherFileBytes?: number;
     disabled?: boolean;
   }>(),
   {
     error: undefined,
     files: () => [],
     keptFiles: () => [],
+    totalOtherFileBytes: 0,
     disabled: false,
   },
 );
@@ -33,6 +37,9 @@ const emit = defineEmits<{
   "update:files": [files: File[]];
   "update:keptFiles": [files: BerkasLama[]];
 }>();
+
+const clientFileWarning = ref<string | null>(null);
+const compressingFile = ref(false);
 
 const kontrol =
   "block w-full min-h-12 rounded-2xl border bg-white px-4 py-3 text-md text-navy-950 placeholder:text-navy-400 " +
@@ -76,10 +83,28 @@ const shortTextMeta = computed(() => {
     };
   }
   const v = props.question.validation;
+  const titleLower = props.question.title.toLowerCase();
+  const inferredAutoComplete =
+    v?.type === "email"
+      ? "email"
+      : v?.type === "phone"
+        ? "tel"
+        : /\bnama\b/.test(titleLower)
+          ? "name"
+          : /(sekolah|instansi|kelas|gereja)/.test(titleLower)
+            ? "organization"
+            : "off";
   return {
     type: v?.type === "email" ? "email" : v?.type === "phone" ? "tel" : "text",
-    inputMode: v?.type === "number" ? ("decimal" as const) : v?.type === "phone" ? ("tel" as const) : undefined,
-    autoComplete: v?.type === "email" ? "email" : v?.type === "phone" ? "tel" : "off",
+    inputMode:
+      v?.type === "number"
+        ? ("decimal" as const)
+        : v?.type === "phone"
+          ? ("tel" as const)
+          : v?.type === "email"
+            ? ("email" as const)
+            : undefined,
+    autoComplete: inferredAutoComplete,
     maxLength: v?.type === "length" && v.max ? v.max : 500,
   };
 });
@@ -208,7 +233,93 @@ function onDateTimeInput(event: Event) {
   emit("update:modelValue", target.value || undefined);
 }
 
+const FILE_EXT_TO_KIND: Record<string, FileKind> = {
+  jpg: "image",
+  jpeg: "image",
+  png: "image",
+  webp: "image",
+  avif: "image",
+  pdf: "pdf",
+  docx: "document",
+  xlsx: "spreadsheet",
+  pptx: "presentation",
+};
+
+const FILE_MIME_TO_KIND: Record<string, FileKind> = {
+  "image/jpeg": "image",
+  "image/jpg": "image",
+  "image/png": "image",
+  "image/webp": "image",
+  "image/avif": "image",
+  "application/pdf": "pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "spreadsheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "presentation",
+};
+
+function detectClientFileKind(file: File): FileKind | "heic" | null {
+  const lowerName = file.name.toLowerCase();
+  const ext = lowerName.includes(".") ? lowerName.split(".").pop() ?? "" : "";
+  const mime = (file.type || "").toLowerCase();
+  if (ext === "heic" || ext === "heif" || mime === "image/heic" || mime === "image/heif") {
+    return "heic";
+  }
+  if (mime && FILE_MIME_TO_KIND[mime]) return FILE_MIME_TO_KIND[mime];
+  if (ext && FILE_EXT_TO_KIND[ext]) return FILE_EXT_TO_KIND[ext];
+  return null;
+}
+
+async function compressLargeImageIfNeeded(file: File, maxTargetBytes: number): Promise<File> {
+  if (
+    typeof document === "undefined" ||
+    file.size <= Math.min(maxTargetBytes, 1_800_000) ||
+    !["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(file.type.toLowerCase())
+  ) {
+    return file;
+  }
+
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new window.Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Gagal membaca gambar"));
+        el.src = objectUrl;
+      });
+      const maxDim = 1920;
+      const srcW = img.naturalWidth || img.width;
+      const srcH = img.naturalHeight || img.height;
+      const ratio = Math.min(1, maxDim / Math.max(srcW, srcH, 1));
+      const dstW = Math.max(1, Math.round(srcW * ratio));
+      const dstH = Math.max(1, Math.round(srcH * ratio));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = dstW;
+      canvas.height = dstH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, dstW, dstH);
+      ctx.drawImage(img, 0, 0, dstW, dstH);
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/jpeg", 0.82),
+      );
+      if (!blob || blob.size === 0 || blob.size >= file.size) return file;
+
+      const baseName = file.name.replace(/\.[^.]+$/, "") || "foto";
+      return new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return file;
+  }
+}
+
 function removeFileItem(item: DisplayFileItem) {
+  clientFileWarning.value = null;
   if (item.kind === "kept") {
     emit(
       "update:keptFiles",
@@ -222,13 +333,79 @@ function removeFileItem(item: DisplayFileItem) {
   );
 }
 
-function onFilesSelected(event: Event) {
+async function onFilesSelected(event: Event) {
   if (props.question.kind !== "file_upload") return;
   const target = event.target as HTMLInputElement;
   const dipilih = Array.from(target.files ?? []);
   target.value = "";
-  const remaining = Math.max(0, props.question.maxFiles - props.keptFiles.length);
-  emit("update:files", [...props.files, ...dipilih].slice(0, remaining));
+  if (dipilih.length === 0) return;
+
+  clientFileWarning.value = null;
+  const remainingSlots = Math.max(0, props.question.maxFiles - props.keptFiles.length - props.files.length);
+  if (remainingSlots === 0) {
+    clientFileWarning.value = `Maksimal ${props.question.maxFiles} berkas untuk pertanyaan ini.`;
+    return;
+  }
+
+  const maxPerFileBytes = props.question.maxSizeMb * 1024 * 1024;
+  let runningBytes =
+    props.totalOtherFileBytes +
+    props.files.reduce((sum, f) => sum + f.size, 0) +
+    props.keptFiles.reduce((sum, f) => sum + f.size, 0);
+
+  const diterima: File[] = [];
+  const warnings: string[] = [];
+
+  compressingFile.value = true;
+  try {
+    for (const rawFile of dipilih.slice(0, remainingSlots)) {
+      const detected = detectClientFileKind(rawFile);
+      if (detected === "heic") {
+        warnings.push(
+          `Format foto iPhone (.heic/.heif) pada "${rawFile.name}" belum didukung. Ubah ke JPG atau ambil tangkapan layar foto tersebut.`,
+        );
+        continue;
+      }
+      if (!detected || !props.question.accept.includes(detected)) {
+        warnings.push(`Jenis berkas "${rawFile.name}" tidak diizinkan untuk pertanyaan ini.`);
+        continue;
+      }
+
+      const processed =
+        detected === "image"
+          ? await compressLargeImageIfNeeded(rawFile, maxPerFileBytes)
+          : rawFile;
+
+      if (processed.size > maxPerFileBytes) {
+        warnings.push(
+          `"${processed.name}" melebihi batas ${props.question.maxSizeMb} MB per berkas (${formatUkuran(processed.size)}).`,
+        );
+        continue;
+      }
+      if (runningBytes + processed.size > FORM_LIMITS.submissionFilesMaxBytes) {
+        const capMb = FORM_LIMITS.submissionFilesMaxBytes / (1024 * 1024);
+        warnings.push(
+          `Total seluruh berkas formulir melebihi batas ${capMb} MB per kiriman. Perkecil atau kurangi berkas Anda.`,
+        );
+        continue;
+      }
+
+      runningBytes += processed.size;
+      diterima.push(processed);
+    }
+  } finally {
+    compressingFile.value = false;
+  }
+
+  if (dipilih.length > remainingSlots) {
+    warnings.push(`Hanya ${props.question.maxFiles} berkas pertama yang dapat dilampirkan.`);
+  }
+  if (warnings.length > 0) {
+    clientFileWarning.value = warnings[0] ?? null;
+  }
+  if (diterima.length > 0) {
+    emit("update:files", [...props.files, ...diterima]);
+  }
 }
 </script>
 
@@ -688,17 +865,27 @@ function onFilesSelected(event: Event) {
             type="file"
             :accept="acceptAttribute(question.accept)"
             :multiple="question.maxFiles - totalFileCount > 1"
-            :disabled="disabled"
+            :disabled="disabled || compressingFile"
             :aria-describedby="describedBy"
             class="sr-only"
             @change="onFilesSelected"
           >
-          Pilih berkas
+          {{ compressingFile ? "Memproses & mengompres berkas..." : "Pilih berkas" }}
         </label>
 
         <p class="text-xs leading-relaxed text-navy-500">
           {{ question.accept.map((k) => FILE_KIND_LABEL[k]).join(", ") }} &middot; maks.
-          {{ question.maxFiles }} berkas &middot; {{ question.maxSizeMb }} MB per berkas
+          {{ question.maxFiles }} berkas &middot; {{ question.maxSizeMb }} MB per berkas &middot;
+          maks. {{ FORM_LIMITS.submissionFilesMaxBytes / (1024 * 1024) }} MB total formulir
+        </p>
+
+        <p
+          v-if="clientFileWarning"
+          role="alert"
+          class="flex items-start gap-1.5 text-sm font-medium text-danger-700"
+        >
+          <UiIcon name="alert" class="mt-px size-4 shrink-0" />
+          <span>{{ clientFileWarning }}</span>
         </p>
       </div>
     </div>

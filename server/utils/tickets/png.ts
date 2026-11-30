@@ -130,6 +130,9 @@ export function decodePngToRgba(pngBytes: Uint8Array): {
 
     const chunkData = buf.subarray(dataStart, dataEnd);
     if (chunkType === "IHDR") {
+      if (chunkData.length !== 13) {
+        throw new Error("Chunk IHDR PNG tidak valid.");
+      }
       width = chunkData.readUInt32BE(0);
       height = chunkData.readUInt32BE(4);
       bitDepth = chunkData[8]!;
@@ -151,6 +154,11 @@ export function decodePngToRgba(pngBytes: Uint8Array): {
   if (width <= 0 || height <= 0 || idatParts.length === 0) {
     throw new Error("Header atau data IDAT PNG tidak lengkap.");
   }
+  const MAX_PNG_DIM = 8192;
+  const MAX_PNG_PIXELS = 25_000_000;
+  if (width > MAX_PNG_DIM || height > MAX_PNG_DIM || width * height > MAX_PNG_PIXELS) {
+    throw new Error("Dimensi gambar PNG melebihi batas aman server.");
+  }
   if (interlace !== 0) {
     throw new Error("PNG interlaced (Adam7) tidak didukung.");
   }
@@ -163,8 +171,15 @@ export function decodePngToRgba(pngBytes: Uint8Array): {
 
   const bpp = Math.max(1, Math.ceil((channels * bitDepth) / 8));
   const rowBytes = Math.ceil((width * channels * bitDepth) / 8);
-  const inflated = inflateSync(Buffer.concat(idatParts));
-  if (inflated.length < height * (1 + rowBytes)) {
+  const expectedInflatedBytes = height * (1 + rowBytes);
+  const MAX_INFLATED_BYTES = 128 * 1024 * 1024;
+  if (expectedInflatedBytes <= 0 || expectedInflatedBytes > MAX_INFLATED_BYTES) {
+    throw new Error("Ukuran dekompresi PNG melebihi batas aman server.");
+  }
+  const inflated = inflateSync(Buffer.concat(idatParts), {
+    maxOutputLength: expectedInflatedBytes + 1024,
+  });
+  if (inflated.length < expectedInflatedBytes) {
     throw new Error("Data kompresi PNG terpotong.");
   }
 

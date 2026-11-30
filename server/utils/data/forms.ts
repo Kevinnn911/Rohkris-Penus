@@ -14,7 +14,7 @@ import type { InternalFormSummary } from "#shared/utils/status";
 import { normalizeTicketDesign } from "#shared/utils/tickets/designs";
 import { query, queryOne } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
-import { getAdminSecretKey, isDatabaseConfigured } from "~~/server/utils/env";
+import { getFormTokenSecret, isDatabaseConfigured } from "~~/server/utils/env";
 import { EDIT_TOKEN_PATTERN, deriveFormSecret, hashEditToken, signFormToken } from "~~/server/utils/forms/token";
 import { parseBenefitsConfig } from "~~/server/utils/tickets/ticket-code";
 
@@ -280,7 +280,7 @@ export async function dataUntukUbah(token: string): Promise<ResponsUntukUbah | n
  * pemeriksaan "terlalu cepat" tidak menghalangi orang yang hanya mengoreksi satu isian).
  */
 export function buatTokenFormulir(form: Pick<EventFormRow, "id" | "version">, mundurMs = 0): string | null {
-  const secret = getAdminSecretKey();
+  const secret = getFormTokenSecret();
   if (!secret) return null;
   return signFormToken(deriveFormSecret(secret), form.id, form.version, Date.now() - mundurMs);
 }

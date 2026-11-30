@@ -85,6 +85,21 @@ const DESKRIPSI_PENDAFTARAN =
 const BANTUAN_TAUTAN_PENDAFTARAN =
   "Tautan tujuan tombol Daftar. Wajib diawali https://. Jangan diisi tautan poster.";
 
+const registrationStatusOptions = computed(() =>
+  form.registration_mode === "internal"
+    ? STATUS_PENDAFTARAN_OPTIONS.filter((o) => o.value !== "external_only")
+    : [...STATUS_PENDAFTARAN_OPTIONS],
+);
+
+watch(
+  () => form.registration_mode,
+  (mode) => {
+    if (mode === "internal" && form.registration_status === "external_only") {
+      form.registration_status = "not_open";
+    }
+  },
+);
+
 const err = computed(() => (result.value && !result.value.ok ? result.value.fieldErrors : undefined));
 
 const registrationModeOptions = computed(() => [
@@ -125,19 +140,24 @@ async function handleSubmit() {
       : "/api/admin/events";
     const method = props.event ? "PATCH" : "POST";
 
+    const payload = {
+      ...form,
+      registration_url: form.registration_mode === "internal" ? "" : form.registration_url,
+    };
+
     const res = await $fetch<AdminActionResult>(endpoint, {
       method,
-      body: { ...form },
+      body: payload,
     });
 
     result.value = res;
     if (res.ok) {
       emit("saved", res);
     }
-  } catch {
+  } catch (err) {
     result.value = {
       ok: false,
-      message: "Perubahan gagal disimpan. Silakan coba lagi.",
+      message: parseAdminFetchError(err, "Perubahan gagal disimpan. Silakan coba lagi.").message,
     };
   } finally {
     pending.value = false;
@@ -417,11 +437,11 @@ async function handleSubmit() {
         v-model="form.registration_status"
         name="registration_status"
         label="Status pendaftaran"
-        :options="STATUS_PENDAFTARAN_OPTIONS"
+        :options="registrationStatusOptions"
         :error="err?.registration_status"
       />
 
-      <div :hidden="form.registration_mode === 'internal'">
+      <div v-if="form.registration_mode !== 'internal'">
         <AdminTextField
           id="registration_url"
           v-model="form.registration_url"
