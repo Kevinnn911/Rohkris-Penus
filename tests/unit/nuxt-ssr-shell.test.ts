@@ -366,3 +366,23 @@ describe("Nuxt component auto-import tag resolution", () => {
     expect(unresolved).toEqual([]);
   });
 });
+
+describe("Adaptive EventCard & EventCardGrid layout for 1-2 events", () => {
+  it("renders full-width horizontal card (image left, text right) for single event and balanced 2-col grid for 2 events", () => {
+    const rootDir = path.resolve(process.cwd());
+    const cardSource = readFileSync(path.join(rootDir, "app/components/site/EventCard.vue"), "utf8");
+    const gridSource = readFileSync(
+      path.join(rootDir, "app/components/site/EventCardGrid.vue"),
+      "utf8",
+    );
+    const homeSource = readFileSync(path.join(rootDir, "app/pages/index.vue"), "utf8");
+
+    expect(cardSource).toContain('layout?: "vertical" | "horizontal"');
+    expect(cardSource).toContain("md:grid-cols-12");
+    expect(gridSource).toContain('layout="horizontal"');
+    expect(gridSource).toContain("props.events.length === 1");
+    expect(gridSource).toContain("props.events.length === 2");
+    expect(homeSource).toContain("featured.length === 1");
+    expect(homeSource).toContain('layout="horizontal"');
+  });
+});

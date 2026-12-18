@@ -296,7 +296,10 @@ async function submitPencarian() {
           title="Kegiatan Unggulan"
           description="Yang sedang menjadi sorotan Rohkris"
         />
-        <div class="mt-9 grid gap-5 sm:grid-cols-2">
+        <div v-if="featured.length === 1" class="relative mt-9 animate-fade-up">
+          <SiteEventCard :event="featured[0]!" :now-iso="nowIso" layout="horizontal" />
+        </div>
+        <div v-else class="mt-9 grid gap-5 sm:grid-cols-2">
           <div
             v-for="(event, idx) in featured"
             :key="event.id"

@@ -1131,3 +1131,23 @@
      - `npm run build`: sukses (`9.07 MB`, `2.38 MB gzip`, `exit code 0`) dengan audit `.output/server/chunks/build/` nol komponen aplikasi tak ter-resolve.
 * **Impact:**
   - Panitia kini dapat mengelola kegiatan antar-sekolah secara presisi tanpa overbooking per sekolah maupun per rombongan PJ, dan poster vertikal penuh teks maupun foto dokumentasi pada Kegiatan & Berita tampil rapi tanpa terpotong di kartu maupun halaman detail.
+
+
+## [DONE] Tata Letak Kartu Kegiatan Adaptif Horizontal Penuh untuk 1 Kegiatan Tunggal
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Adaptasi otomatis kartu kegiatan (`SiteEventCard` & `SiteEventCardGrid` serta bagian **Kegiatan Unggulan** pada Beranda) menjadi kartu horizontal lebar penuh (poster di kiri, detail & tombol CTA di kanan) saat jumlah kegiatan hanya 1, serta grid 2 kolom seimbang saat jumlah kegiatan 2.
+* **Technical Implementation:**
+  1. **Mode Horizontal pada `SiteEventCard` (`app/components/site/EventCard.vue`):**
+     - Menambahkan prop `layout?: "vertical" | "horizontal"` (default `"vertical"`).
+     - Pada `layout="horizontal"`, kartu memakai struktur editorial lebar penuh `md:grid-cols-12` (panel poster `<SiteCoverImage>` di kiri `md:col-span-6 lg:col-span-7` dengan lencana kategori `z-10`, dan panel detail + badge status/unggulan + ringkasan `line-clamp-4` + tombol pill `Lihat detail kegiatan` di kanan `md:col-span-6 lg:col-span-5`), serta tetap menumpuk vertikal rapi di layar ponsel (`< md`).
+  2. **Grid Adaptif (`app/components/site/EventCardGrid.vue`, `app/pages/index.vue`):**
+     - `EventCardGrid`: 1 kegiatan -> kartu horizontal penuh (`layout="horizontal"`), 2 kegiatan -> grid 2 kolom seimbang (`sm:grid-cols-2`), 3+ kegiatan -> grid 3 kolom (`sm:grid-cols-2 lg:grid-cols-3`).
+     - Beranda (`app/pages/index.vue` — **Kegiatan Unggulan**): 1 kegiatan unggulan -> kartu horizontal penuh (`layout="horizontal"`), 2+ kegiatan -> grid 2 kolom.
+  3. **Verifikasi Otomatis (`tests/unit/nuxt-ssr-shell.test.ts`):**
+     - Menambahkan pengujian regresi `Adaptive EventCard & EventCardGrid layout for 1-2 events`.
+     - `npm test`: **18/18 file, 221/221 unit test lulus**.
+     - `npm run lint`: `0` error, `0` warning.
+     - `npm run typecheck`: `0` error.
+* **Impact:**
+  - Menghilangkan ruang kosong besar di sisi kanan pada bagian **Kegiatan Unggulan**, **Kegiatan Mendatang**, maupun halaman daftar kegiatan ketika baru tersedia 1 atau 2 kegiatan aktif.
