@@ -24,6 +24,7 @@ export function parseEventBody(raw: Record<string, unknown>) {
     summary: readBodyString(raw, "summary"),
     description: readBodyString(raw, "description"),
     cover_image_url: readBodyString(raw, "cover_image_url"),
+    cover_image_layout: raw.cover_image_layout ?? null,
     start_at: readBodyString(raw, "start_at"),
     end_at: readBodyString(raw, "end_at"),
     location: readBodyString(raw, "location"),
@@ -52,6 +53,7 @@ export function eventToDbRow(parsed: z.output<typeof eventFormSchema>) {
     summary: parsed.summary,
     description: parsed.description,
     cover_image_url: parsed.cover_image_url,
+    cover_image_layout: parsed.cover_image_layout ?? null,
     start_at: fromDatetimeLocalValue(parsed.start_at),
     end_at: fromDatetimeLocalValue(parsed.end_at),
     location: parsed.location,
@@ -93,6 +95,7 @@ export function parseNewsBody(raw: Record<string, unknown>) {
     excerpt: readBodyString(raw, "excerpt"),
     body: readBodyString(raw, "body"),
     cover_image_url: readBodyString(raw, "cover_image_url"),
+    cover_image_layout: raw.cover_image_layout ?? null,
     event_id: readBodyString(raw, "event_id"),
     status: readBodyString(raw, "status", "draft"),
   };

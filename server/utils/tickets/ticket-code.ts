@@ -5,6 +5,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { TicketBenefitConfig } from "#shared/types/db";
 import { allQuestions, type FormDefinition, type StoredAnswers } from "#shared/types/forms";
 import { readCollectiveFromAnswers } from "#shared/utils/forms/collective";
+import { readSchoolFromAnswers } from "#shared/utils/forms/school-quota";
 import { isValidEmail } from "#shared/utils/forms/validate-answers";
 import {
   DEFAULT_TICKET_BENEFITS,
@@ -366,13 +367,25 @@ export function resolveAttendeeOrg(
   definition: FormDefinition,
   attendeeName?: string | null,
 ): string {
+  const selectedSchool = readSchoolFromAnswers(answers)?.name ?? null;
   const collective = readCollectiveFromAnswers(answers);
   if (collective && attendeeName?.trim()) {
     const target = attendeeName.trim().toLowerCase();
     const match = collective.participants.find((p) => p.name.trim().toLowerCase() === target);
     if (match?.note?.trim()) {
-      return match.note.trim();
+      const note = match.note.trim();
+      if (selectedSchool && !note.toLowerCase().includes(selectedSchool.toLowerCase())) {
+        return `${selectedSchool} - ${note}`;
+      }
+      return note;
     }
+  }
+  if (selectedSchool) {
+    const extraOrg = collective?.repOrg?.trim();
+    if (extraOrg && !extraOrg.toLowerCase().includes(selectedSchool.toLowerCase())) {
+      return `${selectedSchool} - ${extraOrg}`;
+    }
+    return selectedSchool;
   }
   if (collective?.repOrg) {
     return collective.repOrg;

@@ -30,6 +30,13 @@ import {
 } from "#shared/utils/forms/collective";
 import { FORM_ID_PATTERN } from "#shared/utils/forms/ids";
 import {
+  FORM_REGISTRATION_TYPES,
+  SCHOOL_ID_MAX_LENGTH,
+  SCHOOL_MAX_ITEMS,
+  SCHOOL_NAME_MAX_LENGTH,
+  SCHOOL_QUOTA_MAX,
+} from "#shared/utils/forms/school-quota";
+import {
   WHATSAPP_MESSAGE_MAX_LENGTH,
   WHATSAPP_URL_MAX_LENGTH,
   isValidWhatsappInviteUrl,
@@ -407,6 +414,7 @@ export const formSettingsSchema = z
       .default(null)
       .transform((value) => (value ? value : null)),
     collectiveEnabled: z.boolean().default(false),
+    registrationType: z.enum(FORM_REGISTRATION_TYPES).optional(),
     collectiveTicketMode: z.enum(["group_single", "per_participant"]).default("group_single"),
     collectiveMaxParticipants: z
       .number()
@@ -430,6 +438,41 @@ export const formSettingsSchema = z
       .nullable()
       .default(null)
       .transform((value) => (value ? value : null)),
+    schoolQuotaEnabled: z.boolean().default(false),
+    schoolQuotasConfig: z
+      .array(
+        z.object({
+          id: z
+            .string()
+            .trim()
+            .min(1, { error: "ID sekolah wajib diisi." })
+            .max(SCHOOL_ID_MAX_LENGTH, { error: `ID sekolah maksimal ${SCHOOL_ID_MAX_LENGTH} karakter.` }),
+          name: z
+            .string()
+            .trim()
+            .min(1, { error: "Nama sekolah wajib diisi." })
+            .max(SCHOOL_NAME_MAX_LENGTH, {
+              error: `Nama sekolah maksimal ${SCHOOL_NAME_MAX_LENGTH} karakter.`,
+            }),
+          quota: z
+            .number()
+            .int({ error: "Kuota sekolah harus berupa angka bulat." })
+            .min(1, { error: "Kuota sekolah minimal 1 peserta (atau kosongkan untuk tanpa batas)." })
+            .max(SCHOOL_QUOTA_MAX, { error: `Kuota sekolah maksimal ${SCHOOL_QUOTA_MAX}.` })
+            .nullable(),
+        }),
+      )
+      .max(SCHOOL_MAX_ITEMS, { error: `Maksimal ${SCHOOL_MAX_ITEMS} sekolah.` })
+      .default([]),
+  })
+  .transform((s) => {
+    const registrationType =
+      s.registrationType ?? (s.collectiveEnabled ? ("collective" as const) : ("individual" as const));
+    return {
+      ...s,
+      registrationType,
+      collectiveEnabled: registrationType !== "individual",
+    };
   })
   .superRefine((s, ctx) => {
     if (s.limitOnePerEmail && !s.collectEmail) {
@@ -474,6 +517,35 @@ export const formSettingsSchema = z
       }
       seenBenefitKeys.add(k);
     });
+    if (s.schoolQuotaEnabled && s.schoolQuotasConfig.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Tambahkan minimal satu sekolah ketika fitur Daftar / Kuota Per Sekolah diaktifkan.",
+        path: ["schoolQuotasConfig"],
+      });
+    }
+    const seenSchoolNames = new Set<string>();
+    const seenSchoolIds = new Set<string>();
+    s.schoolQuotasConfig.forEach((sch, idx) => {
+      const normName = sch.name.trim().toLowerCase();
+      if (seenSchoolNames.has(normName)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Nama sekolah "${sch.name}" tidak boleh duplikat.`,
+          path: ["schoolQuotasConfig", idx, "name"],
+        });
+      }
+      seenSchoolNames.add(normName);
+
+      if (seenSchoolIds.has(sch.id)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "ID sekolah tidak boleh duplikat.",
+          path: ["schoolQuotasConfig", idx, "id"],
+        });
+      }
+      seenSchoolIds.add(sch.id);
+    });
   });
 
 export const DEFAULT_CONSENT_TEXT =
@@ -496,8 +568,11 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   whatsappUrl: null,
   whatsappMessage: null,
   collectiveEnabled: false,
+  registrationType: "individual",
   collectiveTicketMode: "group_single",
   collectiveMaxParticipants: COLLECTIVE_DEFAULT_MAX_PARTICIPANTS,
   collectiveRepPhoneQuestionId: null,
   collectiveParticipantsQuestionId: null,
+  schoolQuotaEnabled: false,
+  schoolQuotasConfig: [],
 };

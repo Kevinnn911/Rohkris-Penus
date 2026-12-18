@@ -11,10 +11,19 @@ import {
 import type { EventFormRow, EventRow } from "#shared/types/db";
 import type { Answers } from "#shared/types/forms";
 import { readCollectiveFromAnswers } from "#shared/utils/forms/collective";
+import {
+  computeSchoolOptions,
+  isSchoolQuotaEnforced,
+  parseSchoolQuotasConfig,
+  readSchoolFromAnswers,
+  resolveRegistrationType,
+  type FormSubmissionMode,
+} from "#shared/utils/forms/school-quota";
 import { canEditResponse } from "#shared/utils/status";
 import {
   buatTokenFormulir,
   cariResponsDariToken,
+  getSchoolUsageCounts,
   readAnswers,
   readDefinition,
   summaryFromRow,
@@ -69,9 +78,39 @@ export default defineEventHandler(async (event) => {
 
   const answersObj = readAnswers(ditemukan.response.answers);
   const initialCollective = readCollectiveFromAnswers(answersObj);
-  const { _path: _ignoredPath, _collective: _ignoredCollective, ...initialAnswers } = answersObj;
+  const initialSchool = readSchoolFromAnswers(answersObj);
+  const initialSchoolId = ditemukan.response.school_id ?? initialSchool?.id ?? null;
+  const registrationType = resolveRegistrationType(form.registration_type, form.collective_enabled);
+  const initialSubmissionMode: FormSubmissionMode =
+    initialCollective || registrationType === "collective" ? "collective" : "individual";
+
+  const schoolQuotaEnabled = Boolean(form.school_quota_enabled);
+  const schoolQuotaEnforced = isSchoolQuotaEnforced(registrationType, schoolQuotaEnabled);
+  const configuredSchools = schoolQuotaEnabled
+    ? parseSchoolQuotasConfig(form.school_quotas_config)
+    : [];
+  const usedBySchool =
+    schoolQuotaEnabled && configuredSchools.length > 0
+      ? await getSchoolUsageCounts(form.id)
+      : new Map<string, number>();
+
+  // Kreditkan kembali jumlah peserta milik respons ini sendiri ke sekolahnya saat ini
+  // agar dropdown menunjukkan sisa slot efektif yang tersedia bagi responden.
+  if (initialSchoolId && usedBySchool.has(initialSchoolId)) {
+    const ownCount = Math.max(1, Number(ditemukan.response.participant_count ?? 1));
+    usedBySchool.set(initialSchoolId, Math.max(0, (usedBySchool.get(initialSchoolId) ?? 0) - ownCount));
+  }
+  const schools = computeSchoolOptions(configuredSchools, usedBySchool, schoolQuotaEnforced);
+
+  const {
+    _path: _ignoredPath,
+    _collective: _ignoredCollective,
+    _school: _ignoredSchool,
+    ...initialAnswers
+  } = answersObj;
   void _ignoredPath;
   void _ignoredCollective;
+  void _ignoredSchool;
 
   const initialFiles: Record<string, Array<{ id: string; name: string; size: number }>> = {};
   for (const f of ditemukan.files) {
@@ -106,9 +145,13 @@ export default defineEventHandler(async (event) => {
       collectEmail: Boolean(form.collect_email),
       consentText: form.consent_text,
       allowEdit: Boolean(form.allow_edit),
-      collectiveEnabled: Boolean(form.collective_enabled),
+      collectiveEnabled: registrationType !== "individual",
+      registrationType,
       collectiveTicketMode: form.collective_ticket_mode ?? "group_single",
       collectiveMaxParticipants: form.collective_max_participants ?? 20,
+      schoolQuotaEnabled,
+      schoolQuotaEnforced,
+      schools,
     },
     settings: canEdit ? toPublicFormSettings(form, eventRow.ticket_design) : null,
     definition: canEdit ? definition : null,
@@ -118,6 +161,8 @@ export default defineEventHandler(async (event) => {
           email: ditemukan.response.respondent_email ?? "",
           answers: initialAnswers as Answers,
           collective: initialCollective,
+          schoolId: initialSchoolId,
+          submissionMode: initialSubmissionMode,
           files: initialFiles,
         }
       : null,

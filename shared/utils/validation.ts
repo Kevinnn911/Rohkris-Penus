@@ -3,6 +3,7 @@
 import { z } from "zod";
 
 import { EVENT_CATEGORIES } from "#shared/types/db";
+import { serializeCoverImageLayout } from "#shared/utils/cover-layout";
 import { TICKET_DESIGN_IDS } from "#shared/utils/tickets/designs";
 
 /**
@@ -86,6 +87,25 @@ const optionalDatetimeLocal = z
   .transform((value) => (value === "" ? null : value))
   .nullable();
 
+/** Pengaturan tata letak foto sampul (JSON / objek / kosong -> JSON string atau null). */
+const coverImageLayoutOptional = z
+  .union([
+    z.null(),
+    z.undefined(),
+    z.string().max(500),
+    z.object({
+      fit: z.enum(["cover", "contain"]),
+      posX: z.number().finite(),
+      posY: z.number().finite(),
+      zoom: z.number().finite(),
+    }),
+  ])
+  .optional()
+  .transform((value) => {
+    if (value === null || value === undefined || value === "") return null;
+    return serializeCoverImageLayout(value);
+  });
+
 export const eventFormSchema = z
   .object({
     title: z
@@ -98,6 +118,7 @@ export const eventFormSchema = z
     summary: optionalText(300, "Ringkasan"),
     description: optionalText(20000, "Deskripsi"),
     cover_image_url: imageUrlOptional,
+    cover_image_layout: coverImageLayoutOptional,
     start_at: optionalDatetimeLocal,
     end_at: optionalDatetimeLocal,
     location: optionalText(200, "Lokasi"),
@@ -179,6 +200,7 @@ export const newsFormSchema = z.object({
   excerpt: optionalText(300, "Ringkasan"),
   body: optionalText(50000, "Isi berita"),
   cover_image_url: imageUrlOptional,
+  cover_image_layout: coverImageLayoutOptional,
   event_id: z.string().uuid({ error: "Kegiatan tidak valid." }).nullable().or(z.literal("").transform(() => null)),
   status: z.enum(["draft", "published", "archived"], { error: "Pilih status publikasi." }),
 });

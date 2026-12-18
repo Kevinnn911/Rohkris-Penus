@@ -75,6 +75,7 @@ async function handleFormSaved(): Promise<void> {
       :revision="data.revision"
       :response-count="data.responseCount"
       :locked-ids="data.lockedIds"
+      :school-usage="data.schoolUsage ?? {}"
       :email-configured="data.emailConfigured"
       :mode-internal="data.modeInternal"
       @saved="handleFormSaved"

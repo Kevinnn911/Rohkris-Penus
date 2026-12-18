@@ -21,14 +21,14 @@ const kategoriIcon = computed(() => getCategoryInfo(props.event.category).icon);
 <template>
   <article class="card-interactive group relative flex h-full flex-col rounded-card border border-navy-200/80 bg-white p-2.5">
     <div class="relative aspect-[4/3] overflow-hidden rounded-inner bg-navy-100">
-      <img
+      <SiteCoverImage
         v-if="props.event.cover_image_url"
         :src="props.event.cover_image_url"
         :alt="`Poster kegiatan ${props.event.title}`"
-        loading="lazy"
-        decoding="async"
-        class="absolute inset-0 size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
-      >
+        :layout="props.event.cover_image_layout"
+        hover-scale
+        class="absolute inset-0"
+      />
       <div v-else class="flex h-full flex-col items-center justify-center gap-3 bg-mist">
         <UiIcon
           :name="kategoriIcon"

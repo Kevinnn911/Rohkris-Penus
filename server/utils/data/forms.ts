@@ -10,9 +10,15 @@ import type {
 import type { FormDefinition, FormSettings, StoredAnswers } from "#shared/types/forms";
 import { COLLECTIVE_DEFAULT_MAX_PARTICIPANTS } from "#shared/utils/forms/collective";
 import { parseDefinition } from "#shared/utils/forms/definition-schema";
+import {
+  areAllSchoolsFull,
+  isSchoolQuotaEnforced,
+  parseSchoolQuotasConfig,
+  resolveRegistrationType,
+} from "#shared/utils/forms/school-quota";
 import type { InternalFormSummary } from "#shared/utils/status";
 import { normalizeTicketDesign } from "#shared/utils/tickets/designs";
-import { query, queryOne } from "~~/server/utils/db";
+import { query, queryOne, type TxConnection } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
 import { getFormTokenSecret, isDatabaseConfigured } from "~~/server/utils/env";
 import { EDIT_TOKEN_PATTERN, deriveFormSecret, hashEditToken, signFormToken } from "~~/server/utils/forms/token";
@@ -59,8 +65,10 @@ export type PublicFormSettings = Pick<
   | "ticketEnabled"
   | "ticketDesign"
   | "collectiveEnabled"
+  | "registrationType"
   | "collectiveTicketMode"
   | "collectiveMaxParticipants"
+  | "schoolQuotaEnabled"
 >;
 
 /**
@@ -77,11 +85,14 @@ export function toPublicFormSettings(
     | "consent_text"
     | "ticket_enabled"
     | "collective_enabled"
+    | "registration_type"
     | "collective_ticket_mode"
     | "collective_max_participants"
+    | "school_quota_enabled"
   >,
   eventTicketDesign?: string | null,
 ): PublicFormSettings {
+  const registrationType = resolveRegistrationType(row.registration_type, row.collective_enabled);
   return {
     quota: row.quota,
     collectEmail: Boolean(row.collect_email),
@@ -89,12 +100,14 @@ export function toPublicFormSettings(
     consentText: row.consent_text,
     ticketEnabled: row.ticket_enabled === undefined ? true : Boolean(row.ticket_enabled),
     ticketDesign: normalizeTicketDesign(eventTicketDesign),
-    collectiveEnabled: Boolean(row.collective_enabled),
+    collectiveEnabled: registrationType !== "individual",
+    registrationType,
     collectiveTicketMode: row.collective_ticket_mode ?? "group_single",
     collectiveMaxParticipants:
       row.collective_max_participants && row.collective_max_participants > 0
         ? row.collective_max_participants
         : COLLECTIVE_DEFAULT_MAX_PARTICIPANTS,
+    schoolQuotaEnabled: Boolean(row.school_quota_enabled),
   };
 }
 
@@ -115,18 +128,66 @@ export function settingsFromRow(
     whatsappMessage: row.whatsapp_message ?? null,
     collectiveRepPhoneQuestionId: row.collective_rep_phone_question_id ?? null,
     collectiveParticipantsQuestionId: row.collective_participants_question_id ?? null,
+    schoolQuotasConfig: parseSchoolQuotasConfig(row.school_quotas_config),
   };
 }
 
-type SummarySourceRow = Pick<EventFormRow, "question_count" | "quota" | "response_count" | "collective_enabled">;
+type SummarySourceRow = Pick<
+  EventFormRow,
+  | "question_count"
+  | "quota"
+  | "response_count"
+  | "collective_enabled"
+  | "registration_type"
+  | "school_quota_enabled"
+  | "school_quotas_config"
+>;
 
-export function summaryFromRow(row: SummarySourceRow): InternalFormSummary {
+export function summaryFromRow(
+  row: SummarySourceRow,
+  usedBySchoolId?: ReadonlyMap<string, number>,
+): InternalFormSummary {
+  const registrationType = resolveRegistrationType(row.registration_type, row.collective_enabled);
+  const enforced = isSchoolQuotaEnforced(registrationType, row.school_quota_enabled);
+  const schools = enforced ? parseSchoolQuotasConfig(row.school_quotas_config) : [];
+  const schoolsFull =
+    enforced && schools.length > 0 && usedBySchoolId
+      ? areAllSchoolsFull(schools, usedBySchoolId, true)
+      : false;
   return {
     questionCount: Number(row.question_count ?? 0),
     quota: row.quota,
     responseCount: Number(row.response_count ?? 0),
-    collectiveEnabled: Boolean(row.collective_enabled),
+    collectiveEnabled: registrationType !== "individual",
+    schoolsFull,
   };
+}
+
+/**
+ * Menghitung total peserta terdaftar (`SUM(participant_count)`) per `school_id`
+ * untuk satu formulir. Bisa berjalan di luar maupun di dalam transaksi terkunci.
+ */
+export async function getSchoolUsageCounts(
+  formId: string,
+  tx?: TxConnection,
+): Promise<Map<string, number>> {
+  const map = new Map<string, number>();
+  if (!isDatabaseConfigured()) return map;
+  try {
+    const sql =
+      "SELECT school_id, COALESCE(SUM(participant_count), 0) AS used FROM form_responses WHERE form_id = ? AND school_id IS NOT NULL GROUP BY school_id";
+    const rows = tx
+      ? await tx.query<{ school_id: string; used: number }>(sql, [formId])
+      : await query<{ school_id: string; used: number }>(sql, [formId]);
+    for (const row of rows) {
+      if (row.school_id) {
+        map.set(row.school_id, Math.max(0, Number(row.used ?? 0)));
+      }
+    }
+  } catch (error) {
+    console.error("Query penggunaan kuota sekolah gagal:", (error as Error).message);
+  }
+  return map;
 }
 
 export async function getFormByEventId(eventId: string): Promise<EventFormRow | null> {
@@ -154,12 +215,44 @@ export async function lampirkanFormulir<T extends Pick<EventRow, "id" | "registr
     const placeholders = internal.map(() => "?").join(", ");
     try {
       await ensureExtendedFormTicketSchema();
-      const rows = await query<Pick<EventFormRow, "event_id"> & SummarySourceRow>(
-        `SELECT event_id, question_count, quota, response_count, collective_enabled FROM event_forms
+      const rows = await query<Pick<EventFormRow, "id" | "event_id"> & SummarySourceRow>(
+        `SELECT id, event_id, question_count, quota, response_count, collective_enabled,
+                registration_type, school_quota_enabled, school_quotas_config
+           FROM event_forms
           WHERE event_id IN (${placeholders})`,
         internal,
       );
-      for (const row of rows) peta.set(row.event_id, summaryFromRow(row));
+
+      const enforcedFormIds = rows
+        .filter((row) => {
+          const regType = resolveRegistrationType(row.registration_type, row.collective_enabled);
+          return isSchoolQuotaEnforced(regType, row.school_quota_enabled);
+        })
+        .map((row) => row.id);
+
+      const usageByForm = new Map<string, Map<string, number>>();
+      if (enforcedFormIds.length > 0) {
+        const formPlaceholders = enforcedFormIds.map(() => "?").join(", ");
+        const usageRows = await query<{ form_id: string; school_id: string; used: number }>(
+          `SELECT form_id, school_id, COALESCE(SUM(participant_count), 0) AS used
+             FROM form_responses
+            WHERE form_id IN (${formPlaceholders}) AND school_id IS NOT NULL
+            GROUP BY form_id, school_id`,
+          enforcedFormIds,
+        );
+        for (const u of usageRows) {
+          let map = usageByForm.get(u.form_id);
+          if (!map) {
+            map = new Map<string, number>();
+            usageByForm.set(u.form_id, map);
+          }
+          map.set(u.school_id, Math.max(0, Number(u.used ?? 0)));
+        }
+      }
+
+      for (const row of rows) {
+        peta.set(row.event_id, summaryFromRow(row, usageByForm.get(row.id) ?? new Map()));
+      }
     } catch (error) {
       // Cadangan untuk database yang belum memiliki kolom collective_enabled.
       console.error("Query ringkasan formulir gagal:", (error as Error).message);

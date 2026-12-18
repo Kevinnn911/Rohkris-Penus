@@ -1,12 +1,27 @@
 <!-- File: app/components/admin/respons/RingkasanRespons.vue -->
 <script setup lang="ts">
 import { QUESTION_KIND_LABEL } from "#shared/utils/forms/display";
+import type { SchoolResponseSummary } from "#shared/utils/forms/school-quota";
 import type { QuestionSummary } from "#shared/utils/forms/summary";
 
-const props = defineProps<{
-  summaries: QuestionSummary[];
-  total: number;
-}>();
+const props = withDefaults(
+  defineProps<{
+    summaries: QuestionSummary[];
+    schoolSummaries?: SchoolResponseSummary[];
+    total: number;
+  }>(),
+  {
+    schoolSummaries: () => [],
+  },
+);
+
+function schoolPercent(s: SchoolResponseSummary): number {
+  if (s.quota !== null && s.quota > 0) {
+    return Math.min(100, Math.round((s.used / s.quota) * 100));
+  }
+  const totalUsed = props.schoolSummaries.reduce((acc, item) => acc + item.used, 0);
+  return totalUsed > 0 ? Math.round((s.used / totalUsed) * 100) : 0;
+}
 
 function persen(n: number, dari: number): number {
   return dari > 0 ? Math.round((n / dari) * 100) : 0;
@@ -18,11 +33,74 @@ function formatMean(mean: number): string {
 </script>
 
 <template>
-  <p v-if="props.summaries.length === 0" class="text-sm text-navy-600">
+  <p
+    v-if="props.summaries.length === 0 && props.schoolSummaries.length === 0"
+    class="text-sm text-navy-600"
+  >
     Formulir ini belum berisi pertanyaan.
   </p>
 
   <div v-else class="space-y-5">
+    <section
+      v-if="props.schoolSummaries.length > 0"
+      class="rounded-card border border-navy-200/80 bg-white p-5 sm:p-6"
+    >
+      <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 class="text-md font-semibold text-navy-950">
+          Rekap Pendaftar per Sekolah
+        </h2>
+        <p class="text-xs text-navy-500">
+          {{ props.schoolSummaries.length }} sekolah
+        </p>
+      </div>
+
+      <ul class="mt-4 space-y-3">
+        <li
+          v-for="sch in props.schoolSummaries"
+          :key="sch.id"
+          class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_9.5rem]"
+        >
+          <span class="flex min-w-0 items-center gap-1.5 text-sm font-medium text-navy-900">
+            <span class="truncate" :title="sch.name">{{ sch.name }}</span>
+            <span
+              v-if="sch.removed"
+              class="shrink-0 rounded-full bg-navy-100 px-2 py-0.5 text-[10px] font-medium text-navy-600"
+            >
+              dihapus
+            </span>
+            <span
+              v-else-if="sch.remaining !== null && sch.remaining <= 0"
+              class="shrink-0 rounded-full bg-danger-50 px-2 py-0.5 text-[10px] font-bold text-danger-700"
+            >
+              Penuh
+            </span>
+          </span>
+          <span
+            class="order-3 col-span-2 h-2.5 overflow-hidden rounded-full bg-navy-100 sm:order-none sm:col-span-1"
+            aria-hidden="true"
+          >
+            <span
+              :class="
+                sch.remaining !== null && sch.remaining <= 0
+                  ? 'block h-full rounded-full bg-danger-600'
+                  : 'block h-full rounded-full bg-navy-800'
+              "
+              :style="{ width: `${schoolPercent(sch)}%` }"
+            />
+          </span>
+          <span class="text-right text-sm tabular-nums text-navy-950">
+            <template v-if="sch.quota !== null">
+              <strong>{{ sch.used }}</strong> / {{ sch.quota }}
+              <span class="text-xs text-navy-500">(sisa {{ sch.remaining ?? 0 }})</span>
+            </template>
+            <template v-else>
+              <strong>{{ sch.used }}</strong> peserta
+            </template>
+          </span>
+        </li>
+      </ul>
+    </section>
+
     <section
       v-for="s in props.summaries"
       :key="s.question.id"

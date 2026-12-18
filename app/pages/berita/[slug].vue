@@ -117,12 +117,15 @@ useHead(() => {
       class="relative z-10 mx-auto -mt-8 max-w-6xl px-4 sm:-mt-12 sm:px-8"
     >
       <div class="overflow-hidden rounded-panel bg-white p-2.5 shadow-float">
-        <img
-          :src="post.cover_image_url"
-          :alt="`Sampul berita ${post.title}`"
-          decoding="async"
-          class="aspect-[16/9] w-full rounded-panel-inner object-cover"
-        >
+        <div class="relative aspect-[16/9] overflow-hidden rounded-panel-inner bg-navy-100">
+          <SiteCoverImage
+            :src="post.cover_image_url"
+            :alt="`Sampul berita ${post.title}`"
+            :layout="post.cover_image_layout"
+            loading="eager"
+            class="absolute inset-0"
+          />
+        </div>
       </div>
     </div>
 

@@ -9,6 +9,11 @@ import type {
   FormSettings,
 } from "#shared/types/forms";
 import type { KartuETiketBenefit, KartuETiketParticipant } from "#shared/types/tiket";
+import type {
+  FormRegistrationType,
+  FormSubmissionMode,
+  SchoolQuotaOption,
+} from "#shared/utils/forms/school-quota";
 import type { WhatsappInvite } from "#shared/utils/forms/whatsapp";
 import type { RegistrationLabel, RegistrationState } from "#shared/utils/status";
 
@@ -71,8 +76,10 @@ export type PublicFormPayloadSettings = Pick<
   | "ticketEnabled"
   | "ticketDesign"
   | "collectiveEnabled"
+  | "registrationType"
   | "collectiveTicketMode"
   | "collectiveMaxParticipants"
+  | "schoolQuotaEnabled"
 >;
 
 export type PublicFormResponse = {
@@ -89,8 +96,12 @@ export type PublicFormResponse = {
     collectEmail: boolean;
     consentText: string | null;
     collectiveEnabled: boolean;
+    registrationType: FormRegistrationType;
     collectiveTicketMode: CollectiveTicketMode;
     collectiveMaxParticipants: number;
+    schoolQuotaEnabled: boolean;
+    schoolQuotaEnforced: boolean;
+    schools: SchoolQuotaOption[];
   } | null;
   settings: PublicFormPayloadSettings | null;
   definition: FormDefinition | null;
@@ -108,8 +119,12 @@ export type PublicEditFormResponse = {
     consentText: string | null;
     allowEdit: boolean;
     collectiveEnabled: boolean;
+    registrationType: FormRegistrationType;
     collectiveTicketMode: CollectiveTicketMode;
     collectiveMaxParticipants: number;
+    schoolQuotaEnabled: boolean;
+    schoolQuotaEnforced: boolean;
+    schools: SchoolQuotaOption[];
   };
   settings: PublicFormPayloadSettings | null;
   definition: FormDefinition | null;
@@ -118,6 +133,8 @@ export type PublicEditFormResponse = {
     email: string;
     answers: Answers;
     collective: CollectiveSubmissionData | null;
+    schoolId: string | null;
+    submissionMode: FormSubmissionMode;
     files: Record<string, BerkasLama[]>;
   } | null;
   tickets: FormTicketPayload[];

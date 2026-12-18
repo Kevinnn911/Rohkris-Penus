@@ -16,6 +16,7 @@
 import { allQuestions, type FormDefinition, type Question, type StoredAnswers } from "#shared/types/forms";
 import { readCollectiveFromAnswers } from "#shared/utils/forms/collective";
 import { answerToText, type FileInfo } from "#shared/utils/forms/display";
+import { readSchoolFromAnswers } from "#shared/utils/forms/school-quota";
 
 export type CsvDelimiter = "," | ";";
 
@@ -71,7 +72,7 @@ export function csvColumns(def: FormDefinition, responses: CsvResponse[]): CsvCo
   for (const r of responses) {
     const lama = r.versionDefinition ? allQuestions(r.versionDefinition) : [];
     for (const id of Object.keys(r.answers)) {
-      if (id === "_path" || id === "_collective" || dikenal.has(id)) continue;
+      if (id === "_path" || id === "_collective" || id === "_school" || dikenal.has(id)) continue;
       const q = lama.find((x) => x.id === id);
       kolom.push({ id, title: `${q?.title ?? id} (dihapus)`, question: q });
       dikenal.add(id);
@@ -83,15 +84,18 @@ export function csvColumns(def: FormDefinition, responses: CsvResponse[]): CsvCo
 export function buildCsv(
   def: FormDefinition,
   responses: CsvResponse[],
-  opts: { delimiter?: CsvDelimiter; includeEmail?: boolean } = {},
+  opts: { delimiter?: CsvDelimiter; includeEmail?: boolean; includeSchool?: boolean } = {},
 ): string {
   const delimiter = opts.delimiter ?? ",";
   const kolom = csvColumns(def, responses);
   const adaKolektif = responses.some((r) => readCollectiveFromAnswers(r.answers) !== null);
+  const adaSekolah =
+    Boolean(opts.includeSchool) || responses.some((r) => readSchoolFromAnswers(r.answers) !== null);
   const baris: string[][] = [];
 
   const kepala = ["Waktu kirim (WIB)"];
   if (opts.includeEmail) kepala.push("Email");
+  if (adaSekolah) kepala.push("Asal Sekolah");
   if (adaKolektif) {
     kepala.push(
       "Nama Perwakilan",
@@ -107,6 +111,7 @@ export function buildCsv(
   for (const r of responses) {
     const sel = [formatWaktuCsv(r.submittedAt)];
     if (opts.includeEmail) sel.push(r.email ?? "");
+    if (adaSekolah) sel.push(readSchoolFromAnswers(r.answers)?.name ?? "");
     if (adaKolektif) {
       const col = readCollectiveFromAnswers(r.answers);
       if (col) {

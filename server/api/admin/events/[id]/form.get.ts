@@ -7,7 +7,12 @@ import { DEFAULT_FORM_SETTINGS } from "#shared/utils/forms/definition-schema";
 import { normalizeTicketDesign } from "#shared/utils/tickets/designs";
 import { requireAdminForApi } from "~~/server/utils/auth/guard";
 import { getEventById } from "~~/server/utils/data/admin";
-import { getFormByEventId, readDefinition, settingsFromRow } from "~~/server/utils/data/forms";
+import {
+  getFormByEventId,
+  getSchoolUsageCounts,
+  readDefinition,
+  settingsFromRow,
+} from "~~/server/utils/data/forms";
 import { isEmailConfigured } from "~~/server/utils/email/mailer";
 
 export default defineEventHandler(async (event) => {
@@ -22,6 +27,7 @@ export default defineEventHandler(async (event) => {
   const definition = form ? readDefinition(form.definition) : null;
   const lockedIds =
     form && form.response_count > 0 && definition ? allQuestions(definition).map((q) => q.id) : [];
+  const schoolUsageMap = form ? await getSchoolUsageCounts(form.id) : new Map<string, number>();
 
   return {
     event: eventRow,
@@ -36,6 +42,7 @@ export default defineEventHandler(async (event) => {
     version: form?.version ?? 0,
     responseCount: Number(form?.response_count ?? 0),
     lockedIds,
+    schoolUsage: Object.fromEntries(schoolUsageMap.entries()),
     emailConfigured: isEmailConfigured(),
     modeInternal: eventRow.registration_mode === "internal",
   };

@@ -1,6 +1,6 @@
 // File: tests/unit/nuxt-ssr-shell.test.ts
 
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -242,5 +242,127 @@ describe("FilterKegiatanBar & sitewide kinetic motion system", () => {
     expect(cssSource).toContain(".kinetic-flying-pill");
     expect(cssSource).toContain(".rohkris-page-enter-active");
     expect(nuxtConfigSource).toContain('name: "rohkris-page"');
+  });
+});
+
+function walkVueFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...walkVueFiles(full));
+    } else if (entry.isFile() && entry.name.endsWith(".vue")) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+function splitPascalTokens(segment: string): string[] {
+  return segment
+    .replace(/\.vue$/i, "")
+    .split(/[^a-zA-Z0-9]+/)
+    .flatMap((part) => part.match(/[A-Z]+(?=[A-Z][a-z0-9]|$)|[A-Z]?[a-z0-9]+/g) ?? [])
+    .filter(Boolean)
+    .map((tok) => tok.charAt(0).toUpperCase() + tok.slice(1));
+}
+
+function toNuxtComponentName(componentsRoot: string, filePath: string): string {
+  const rel = path.relative(componentsRoot, filePath).replace(/\\/g, "/");
+  const segments = rel.split("/");
+  const fileName = segments.pop() ?? "";
+  const dirTokens = segments.flatMap((seg) => splitPascalTokens(seg));
+  const fileTokens = splitPascalTokens(fileName);
+
+  // Nuxt deduplicates overlapping suffix of dirTokens with prefix of fileTokens
+  // (e.g. formulir/FormulirPublik.vue -> FormulirPublik, admin/respons/ResponsIndividu.vue -> AdminResponsIndividu).
+  let overlap = 0;
+  const maxOverlap = Math.min(dirTokens.length, fileTokens.length);
+  for (let len = maxOverlap; len >= 1; len -= 1) {
+    const dirTail = dirTokens.slice(dirTokens.length - len).map((t) => t.toLowerCase());
+    const fileHead = fileTokens.slice(0, len).map((t) => t.toLowerCase());
+    if (dirTail.every((t, idx) => t === fileHead[idx])) {
+      overlap = len;
+      break;
+    }
+  }
+
+  return [...dirTokens, ...fileTokens.slice(overlap)].join("");
+}
+
+describe("Nuxt component auto-import tag resolution", () => {
+  it("resolves every PascalCase component tag used in app/**/*.vue against Nuxt registered components", () => {
+    const rootDir = path.resolve(process.cwd());
+    const appDir = path.join(rootDir, "app");
+    const componentsDir = path.join(appDir, "components");
+
+    const nuxtBuiltins = [
+      "ClientOnly",
+      "DevOnly",
+      "ServerPlaceholder",
+      "Head",
+      "Title",
+      "Meta",
+      "Link",
+      "Style",
+      "Base",
+      "Html",
+      "Body",
+      "NoScript",
+      "NuxtLink",
+      "NuxtPage",
+      "NuxtLayout",
+      "NuxtLoadingIndicator",
+      "NuxtRouteAnnouncer",
+      "NuxtAnnouncer",
+      "NuxtErrorBoundary",
+      "NuxtTime",
+      "NuxtWelcome",
+      "NuxtImg",
+      "NuxtPicture",
+      "NuxtIsland",
+    ];
+    const registered = new Set<string>([
+      "Teleport",
+      "Transition",
+      "TransitionGroup",
+      "KeepAlive",
+      "Suspense",
+      ...nuxtBuiltins,
+      ...nuxtBuiltins.map((name) => `Lazy${name}`),
+    ]);
+
+    for (const file of walkVueFiles(componentsDir)) {
+      const name = toNuxtComponentName(componentsDir, file);
+      registered.add(name);
+      registered.add(`Lazy${name}`);
+    }
+
+    const dtsPath = path.join(rootDir, ".nuxt/components.d.ts");
+    if (existsSync(dtsPath)) {
+      const dts = readFileSync(dtsPath, "utf8");
+      const exportedNames = [...dts.matchAll(/export const ([A-Z][A-Za-z0-9]+):/g)].map(
+        (m) => m[1]!,
+      );
+      const missingInComputed = exportedNames.filter((exp) => !registered.has(exp));
+      expect(missingInComputed).toEqual([]);
+    }
+
+    const unresolved: string[] = [];
+    for (const file of walkVueFiles(appDir)) {
+      const source = readFileSync(file, "utf8");
+      const tplMatch = source.match(/<template>([\s\S]*)<\/template>/);
+      if (!tplMatch) continue;
+      const tpl = tplMatch[1] ?? "";
+      for (const m of tpl.matchAll(/<([A-Z][A-Za-z0-9]+)(?=[\s/>])/g)) {
+        const tag = m[1]!;
+        if (!registered.has(tag)) {
+          const relPath = path.relative(rootDir, file).replace(/\\/g, "/");
+          unresolved.push(`<${tag}> in ${relPath}`);
+        }
+      }
+    }
+
+    expect(unresolved).toEqual([]);
   });
 });

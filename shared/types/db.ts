@@ -50,6 +50,7 @@ export type EventRow = {
   summary: string | null;
   description: string | null;
   cover_image_url: string | null;
+  cover_image_layout?: string | null;
   start_at: string | null;
   end_at: string | null;
   location: string | null;
@@ -97,6 +98,7 @@ export type NewsPostRow = {
   excerpt: string | null;
   body: string | null;
   cover_image_url: string | null;
+  cover_image_layout?: string | null;
   event_id: string | null;
   status: ContentStatus;
   published_at: string | null;
@@ -162,10 +164,13 @@ export type EventFormRow = {
   whatsapp_url?: string | null;
   whatsapp_message?: string | null;
   collective_enabled?: boolean | number;
+  registration_type?: "individual" | "collective" | "both";
   collective_ticket_mode?: "group_single" | "per_participant";
   collective_max_participants?: number;
   collective_rep_phone_question_id?: string | null;
   collective_participants_question_id?: string | null;
+  school_quota_enabled?: boolean | number;
+  school_quotas_config?: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -185,6 +190,7 @@ export type FormResponseRow = {
   id: string;
   form_id: string;
   form_version: number;
+  school_id?: string | null;
   participant_count?: number;
   respondent_email: string | null;
   email_norm: string | null;
@@ -216,7 +222,13 @@ export type FormResponseFileRow = {
  * kegiatan bermode internal; null bila belum dibuat / mode eksternal).
  */
 export type EventWithForm = EventRow & {
-  form?: { questionCount: number; quota: number | null; responseCount: number; collectiveEnabled?: boolean } | null;
+  form?: {
+    questionCount: number;
+    quota: number | null;
+    responseCount: number;
+    collectiveEnabled?: boolean;
+    schoolsFull?: boolean;
+  } | null;
 };
 
 export type CheckinStatus = "unattended" | "attended";

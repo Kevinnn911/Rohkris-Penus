@@ -20,6 +20,17 @@ import {
 import { parseDefinition, unreachableSections } from "#shared/utils/forms/definition-schema";
 import { QUESTION_KIND_LABEL } from "#shared/utils/forms/display";
 import {
+  SCHOOL_DEFAULT_QUOTA,
+  SCHOOL_MAX_ITEMS,
+  SCHOOL_NAME_MAX_LENGTH,
+  SCHOOL_QUOTA_MAX,
+  computeSchoolOptions,
+  isSchoolQuotaEnforced,
+  makeSchoolId,
+  resolveRegistrationType,
+  type FormRegistrationType,
+} from "#shared/utils/forms/school-quota";
+import {
   detectWhatsappInviteKind,
   isValidWhatsappInviteUrl,
   resolveWhatsappInvite,
@@ -32,17 +43,23 @@ import { slugifyBenefitKey } from "#shared/utils/tickets/visual";
 
 type Tab = "pertanyaan" | "pengaturan" | "pratinjau";
 
-const props = defineProps<{
-  eventId: string;
-  eventSlug: string;
-  initialDefinition: FormDefinition | null;
-  initialSettings: FormSettings | null;
-  revision: number;
-  responseCount: number;
-  lockedIds: string[];
-  emailConfigured: boolean;
-  modeInternal: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    eventId: string;
+    eventSlug: string;
+    initialDefinition: FormDefinition | null;
+    initialSettings: FormSettings | null;
+    revision: number;
+    responseCount: number;
+    lockedIds: string[];
+    schoolUsage?: Record<string, number>;
+    emailConfigured: boolean;
+    modeInternal: boolean;
+  }>(),
+  {
+    schoolUsage: () => ({}),
+  },
+);
 
 const emit = defineEmits<{
   saved: [];
@@ -91,12 +108,51 @@ const pending = ref(false);
 const hasil = ref<{ ok: boolean; message: string; conflict?: boolean } | null>(null);
 const masalahServer = ref<Array<{ message: string; path: Array<string | number> }>>([]);
 const openAddMenu = reactive<Record<number, boolean>>({});
+const bulkSchoolOpen = ref(false);
+const bulkSchoolText = ref("");
+const bulkDefaultQuotaText = ref(String(SCHOOL_DEFAULT_QUOTA));
+
+const REGISTRATION_TYPE_OPTIONS: ReadonlyArray<{
+  value: FormRegistrationType;
+  judul: string;
+  keterangan: string;
+}> = [
+  {
+    value: "individual",
+    judul: "Perorangan (Daftar Sendiri)",
+    keterangan:
+      "Setiap peserta mengisi formulir untuk dirinya sendiri. Cocok dipadukan dengan Kuota Per Sekolah.",
+  },
+  {
+    value: "collective",
+    judul: "Perwakilan / PJ (Rombongan)",
+    keterangan:
+      "1 perwakilan mendaftarkan hingga N peserta sekaligus. Dropdown sekolah tampil tanpa batas kuota per sekolah.",
+  },
+  {
+    value: "both",
+    judul: "Keduanya (Perorangan & PJ)",
+    keterangan:
+      "Pendaftar memilih sendiri apakah daftar perorangan atau sebagai PJ. Keduanya memotong sisa kuota sekolah yang sama.",
+  },
+];
 
 const terkunci = computed(() => new Set(props.lockedIds));
 
 const definition = computed(() => state.value.definition);
 const settings = computed(() => state.value.settings);
 const dirty = computed(() => state.value.dirty);
+
+const registrationType = computed<FormRegistrationType>(() =>
+  resolveRegistrationType(settings.value.registrationType, settings.value.collectiveEnabled),
+);
+const schoolQuotaEnforced = computed(() =>
+  isSchoolQuotaEnforced(registrationType.value, settings.value.schoolQuotaEnabled),
+);
+const daftarSekolah = computed(() => settings.value.schoolQuotasConfig ?? []);
+const previewSchools = computed(() =>
+  computeSchoolOptions(daftarSekolah.value, props.schoolUsage ?? {}, schoolQuotaEnforced.value),
+);
 
 function dispatch(action: Parameters<typeof rawDispatch>[0]): void {
   if (action.type !== "saved" && action.type !== "load") {
@@ -179,7 +235,7 @@ const previewWhatsappInvite = computed(() =>
 
 const previewKey = computed(
   () =>
-    `${JSON.stringify(definition.value).length}-${String(settings.value.collectiveEnabled)}-${settings.value.collectiveTicketMode}`,
+    `${JSON.stringify(definition.value).length}-${registrationType.value}-${settings.value.collectiveTicketMode}-${String(settings.value.schoolQuotaEnabled)}-${daftarSekolah.value.length}`,
 );
 
 const daftarKupon = computed(() => settings.value.ticketBenefitsConfig ?? []);
@@ -220,6 +276,92 @@ onBeforeRouteLeave(() => {
 
 function patchSettings(patch: Partial<FormSettings>): void {
   dispatch({ type: "setSettings", patch });
+}
+
+function setRegistrationType(nextType: FormRegistrationType): void {
+  patchSettings({
+    registrationType: nextType,
+    collectiveEnabled: nextType !== "individual",
+  });
+}
+
+function addSchoolRow(): void {
+  if (daftarSekolah.value.length >= SCHOOL_MAX_ITEMS) return;
+  const usedIds = new Set(daftarSekolah.value.map((s) => s.id));
+  patchSettings({
+    schoolQuotasConfig: [
+      ...daftarSekolah.value,
+      {
+        id: makeSchoolId(usedIds),
+        name: "",
+        quota: SCHOOL_DEFAULT_QUOTA,
+      },
+    ],
+  });
+}
+
+function updateSchoolName(idx: number, nextName: string): void {
+  const copy = [...daftarSekolah.value];
+  const current = copy[idx];
+  if (!current) return;
+  copy[idx] = { ...current, name: nextName };
+  patchSettings({ schoolQuotasConfig: copy });
+}
+
+function updateSchoolQuota(idx: number, raw: string): void {
+  const copy = [...daftarSekolah.value];
+  const current = copy[idx];
+  if (!current) return;
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    copy[idx] = { ...current, quota: null };
+    patchSettings({ schoolQuotasConfig: copy });
+    return;
+  }
+  const n = Math.floor(Number(trimmed));
+  if (Number.isFinite(n) && n >= 1) {
+    copy[idx] = { ...current, quota: Math.min(SCHOOL_QUOTA_MAX, n) };
+    patchSettings({ schoolQuotasConfig: copy });
+  }
+}
+
+function removeSchoolRow(idx: number): void {
+  patchSettings({
+    schoolQuotasConfig: daftarSekolah.value.filter((_, i) => i !== idx),
+  });
+}
+
+function importBulkSchools(): void {
+  const lines = bulkSchoolText.value
+    .split(/\r?\n/)
+    .map((line) => line.trim().slice(0, SCHOOL_NAME_MAX_LENGTH))
+    .filter(Boolean);
+  if (lines.length === 0) return;
+
+  const trimmedDefault = bulkDefaultQuotaText.value.trim();
+  const parsedDefault = trimmedDefault === "" ? null : Math.floor(Number(trimmedDefault));
+  const defaultQuota =
+    parsedDefault !== null && Number.isFinite(parsedDefault) && parsedDefault >= 1
+      ? Math.min(SCHOOL_QUOTA_MAX, parsedDefault)
+      : null;
+
+  const nextList = [...daftarSekolah.value];
+  const usedIds = new Set(nextList.map((s) => s.id));
+  const existingNames = new Set(nextList.map((s) => s.name.trim().toLowerCase()));
+
+  for (const name of lines) {
+    if (nextList.length >= SCHOOL_MAX_ITEMS) break;
+    const norm = name.toLowerCase();
+    if (existingNames.has(norm)) continue;
+    const newIdVal = makeSchoolId(usedIds);
+    usedIds.add(newIdVal);
+    existingNames.add(norm);
+    nextList.push({ id: newIdVal, name, quota: defaultQuota });
+  }
+
+  patchSettings({ schoolQuotasConfig: nextList });
+  bulkSchoolText.value = "";
+  bulkSchoolOpen.value = false;
 }
 
 function handleRemoveSection(sectionIndex: number, itemCount: number): void {
@@ -754,26 +896,47 @@ async function simpan(): Promise<void> {
         </label>
       </div>
 
-      <!-- Mode Pendaftaran Perwakilan / Kolektif Fleksibel -->
+      <!-- Mode Pendaftaran: Perorangan / Perwakilan (PJ) / Keduanya -->
       <div class="divide-y divide-navy-100 rounded-card border border-navy-200/80 bg-white px-5 sm:px-6">
-        <label class="flex cursor-pointer items-start justify-between gap-4 py-4">
-          <span>
-            <span class="block text-md font-semibold text-navy-950">
-              Mode Pendaftaran Perwakilan / Kolektif
-            </span>
-            <span class="mt-0.5 block text-sm leading-relaxed text-navy-600">
-              Aktifkan bila 1 perwakilan pendaftar (PJ) bertugas mendaftarkan teman-temannya sekaligus. Sistem menampilkan kontak perwakilan untuk dihubungi admin serta daftar lengkap seluruh peserta di E-Tiket. Nonaktifkan bila pendaftaran bersifat perorangan biasa.
-            </span>
-          </span>
-          <input
-            type="checkbox"
-            :checked="settings.collectiveEnabled"
-            class="mt-1 size-5 shrink-0 cursor-pointer accent-navy-950"
-            @change="patchSettings({ collectiveEnabled: ($event.target as HTMLInputElement).checked })"
-          >
-        </label>
+        <fieldset class="py-5">
+          <legend class="block text-md font-semibold text-navy-950">
+            Mode Pendaftaran Peserta
+          </legend>
+          <p class="mt-0.5 text-sm leading-relaxed text-navy-600">
+            Tentukan apakah peserta mendaftar sendiri-sendiri, melalui perwakilan rombongan (PJ), atau bebas memilih keduanya di formulir yang sama.
+          </p>
+          <div class="mt-3 grid gap-3 sm:grid-cols-3">
+            <label
+              v-for="opsi in REGISTRATION_TYPE_OPTIONS"
+              :key="opsi.value"
+              :class="
+                cn(
+                  'relative flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition-[border-color,background-color] duration-150 ease-out',
+                  registrationType === opsi.value
+                    ? 'border-navy-950 bg-gold-50'
+                    : 'border-navy-200 bg-white hover:border-navy-300',
+                )
+              "
+            >
+              <input
+                type="radio"
+                name="form_registration_type"
+                :value="opsi.value"
+                :checked="registrationType === opsi.value"
+                class="mt-1 size-4 shrink-0 accent-navy-950"
+                @change="setRegistrationType(opsi.value)"
+              >
+              <span class="min-w-0">
+                <span class="block text-sm font-semibold text-navy-950">{{ opsi.judul }}</span>
+                <span class="mt-1 block text-xs leading-relaxed text-navy-600">
+                  {{ opsi.keterangan }}
+                </span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
 
-        <div v-if="settings.collectiveEnabled" class="space-y-5 py-5">
+        <div v-if="registrationType !== 'individual'" class="space-y-5 py-5">
           <div>
             <label for="collective-ticket-mode" class="block text-md font-semibold text-navy-950">
               Model penerbitan E-Tiket rombongan
@@ -879,6 +1042,213 @@ async function simpan(): Promise<void> {
                     {{ q.title || `Pertanyaan #${q.id}` }} ({{ QUESTION_KIND_LABEL[q.kind] || q.kind }})
                   </option>
                 </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Daftar & Kuota Per Sekolah -->
+      <div class="divide-y divide-navy-100 rounded-card border border-navy-200/80 bg-white px-5 sm:px-6">
+        <label class="flex cursor-pointer items-start justify-between gap-4 py-4">
+          <span>
+            <span class="block text-md font-semibold text-navy-950">
+              Daftar &amp; Kuota Per Sekolah
+            </span>
+            <span class="mt-0.5 block text-sm leading-relaxed text-navy-600">
+              Tampilkan menu dropdown pilihan asal sekolah di formulir pendaftaran. Ideal untuk kegiatan antar-sekolah (mis. 10 sekolah undangan dengan jatah masing-masing 5 peserta).
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            :checked="settings.schoolQuotaEnabled"
+            class="mt-1 size-5 shrink-0 cursor-pointer accent-navy-950"
+            @change="
+              patchSettings({
+                schoolQuotaEnabled: ($event.target as HTMLInputElement).checked,
+              })
+            "
+          >
+        </label>
+
+        <div v-if="settings.schoolQuotaEnabled" class="space-y-4 py-5">
+          <div
+            :class="
+              cn(
+                'flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-xs leading-relaxed',
+                schoolQuotaEnforced
+                  ? 'border-info-600/20 bg-info-50 text-info-700'
+                  : 'border-navy-200 bg-ivory-50 text-navy-700',
+              )
+            "
+          >
+            <UiIcon name="info" class="mt-0.5 size-4 shrink-0" />
+            <p v-if="registrationType === 'collective'">
+              <strong>Mode Perwakilan (PJ) saja aktif:</strong> dropdown di formulir publik menampilkan pilihan asal sekolah
+              <strong>tanpa batas kuota per sekolah</strong> (batas anggota mengikuti Maksimal Peserta per PJ di atas).
+            </p>
+            <p v-else-if="registrationType === 'both'">
+              <strong>Mode Keduanya aktif:</strong> dropdown menampilkan sisa kuota per sekolah. Baik pendaftar Perorangan
+              maupun kiriman PJ sama-sama memotong sisa kuota sekolah yang dipilih secara real-time.
+            </p>
+            <p v-else>
+              <strong>Mode Perorangan aktif:</strong> dropdown menampilkan sisa kuota per sekolah (mis. <em>SMA MW (sisa 5)</em>).
+              Setiap kiriman mengurangi kuota 1 kursi, dan sekolah bersisa 0 otomatis berstatus <em>Penuh</em>.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="block text-sm font-semibold text-navy-950">
+                Daftar Sekolah ({{ daftarSekolah.length }}/{{ SCHOOL_MAX_ITEMS }})
+              </span>
+              <span class="mt-0.5 block text-xs text-navy-600">
+                Isi nama sekolah dan kuotanya (kosongkan kuota bila sekolah tersebut tanpa batas).
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="pressable inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-navy-800 ring-1 ring-inset ring-navy-300 hover:bg-navy-50"
+                @click="bulkSchoolOpen = !bulkSchoolOpen"
+              >
+                <UiIcon name="list" class="size-3.5" />
+                {{ bulkSchoolOpen ? "Tutup tempel massal" : "Tambah banyak sekaligus" }}
+              </button>
+              <button
+                type="button"
+                :disabled="daftarSekolah.length >= SCHOOL_MAX_ITEMS"
+                class="pressable inline-flex min-h-9 items-center gap-1.5 rounded-full bg-navy-950 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-navy-800 disabled:opacity-50"
+                @click="addSchoolRow"
+              >
+                <UiIcon name="plus" class="size-3.5" />
+                Tambah Sekolah
+              </button>
+            </div>
+          </div>
+
+          <!-- Panel tempel daftar sekolah massal (1 nama per baris) -->
+          <div
+            v-if="bulkSchoolOpen"
+            class="space-y-3 rounded-2xl border border-navy-200 bg-ivory-50 p-4"
+          >
+            <label for="bulk-school-names" class="block text-xs font-semibold text-navy-950">
+              Tempel daftar nama sekolah (satu sekolah per baris)
+            </label>
+            <textarea
+              id="bulk-school-names"
+              v-model="bulkSchoolText"
+              rows="4"
+              placeholder="SMA Mardi Waluya&#10;SMA Negeri 1 Cibinong&#10;SMK Plus Pelita Nusantara"
+              :class="cn(kelasInputBuilder, 'resize-y text-sm')"
+            />
+            <div class="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <label for="bulk-school-quota" class="block text-xs font-semibold text-navy-800">
+                  Kuota bawaan per sekolah (kosongkan = tanpa batas)
+                </label>
+                <input
+                  id="bulk-school-quota"
+                  v-model="bulkDefaultQuotaText"
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  :max="SCHOOL_QUOTA_MAX"
+                  placeholder="Tanpa batas"
+                  :class="cn(kelasInputBuilder, 'mt-1 w-40 text-sm')"
+                >
+              </div>
+              <UiButton
+                type="button"
+                size="sm"
+                :disabled="!bulkSchoolText.trim()"
+                @click="importBulkSchools"
+              >
+                <UiIcon name="plus" class="size-4" />
+                Masukkan ke Daftar
+              </UiButton>
+            </div>
+          </div>
+
+          <div
+            v-if="daftarSekolah.length === 0"
+            class="rounded-2xl border border-dashed border-warning-600/40 bg-warning-50 px-4 py-4 text-center text-sm text-warning-700"
+          >
+            Belum ada sekolah ditambahkan. Klik <strong>Tambah Sekolah</strong> atau <strong>Tambah banyak sekaligus</strong>.
+          </div>
+
+          <div v-else class="space-y-2.5">
+            <div
+              v-for="(school, idx) in daftarSekolah"
+              :key="school.id"
+              class="flex flex-col gap-2 rounded-2xl border border-navy-200/80 bg-ivory-50/50 p-3 sm:flex-row sm:items-center"
+            >
+              <span
+                aria-hidden="true"
+                class="hidden size-7 shrink-0 place-items-center rounded-full bg-navy-950 font-mono text-xs font-bold text-white tabular-nums sm:grid"
+              >
+                {{ idx + 1 }}
+              </span>
+              <div class="min-w-0 flex-1">
+                <label :for="`school-name-${school.id}`" class="sr-only">
+                  Nama sekolah {{ idx + 1 }}
+                </label>
+                <input
+                  :id="`school-name-${school.id}`"
+                  type="text"
+                  :value="school.name"
+                  :maxlength="SCHOOL_NAME_MAX_LENGTH"
+                  placeholder="Contoh: SMA Mardi Waluya"
+                  :class="cn(kelasInputBuilder, 'text-sm font-medium')"
+                  @input="updateSchoolName(idx, ($event.target as HTMLInputElement).value)"
+                >
+              </div>
+              <div class="flex items-center gap-2">
+                <div class="w-36 shrink-0">
+                  <label :for="`school-quota-${school.id}`" class="sr-only">
+                    Kuota {{ school.name || `sekolah ${idx + 1}` }}
+                  </label>
+                  <input
+                    :id="`school-quota-${school.id}`"
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    :max="SCHOOL_QUOTA_MAX"
+                    :value="school.quota ?? ''"
+                    :disabled="registrationType === 'collective'"
+                    :placeholder="
+                      registrationType === 'collective' ? 'Tidak dibatasi' : 'Tanpa batas'
+                    "
+                    :class="
+                      cn(
+                        kelasInputBuilder,
+                        'text-sm tabular-nums',
+                        registrationType === 'collective' && 'bg-navy-50 text-navy-400',
+                      )
+                    "
+                    @input="updateSchoolQuota(idx, ($event.target as HTMLInputElement).value)"
+                  >
+                </div>
+                <span
+                  v-if="(props.schoolUsage[school.id] ?? 0) > 0"
+                  class="shrink-0 rounded-full bg-navy-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-navy-700"
+                >
+                  Terpakai: {{ props.schoolUsage[school.id] }}
+                </span>
+                <button
+                  type="button"
+                  :class="
+                    cn(
+                      kelasTombolIkonBuilder,
+                      'text-navy-400 hover:bg-danger-50 hover:text-danger-600',
+                    )
+                  "
+                  :title="`Hapus ${school.name || `sekolah ${idx + 1}`}`"
+                  @click="removeSchoolRow(idx)"
+                >
+                  <UiIcon name="trash" class="size-4" />
+                  <span class="sr-only">Hapus {{ school.name || `sekolah ${idx + 1}` }}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -1293,9 +1663,13 @@ async function simpan(): Promise<void> {
         token=""
         :collect-email="settings.collectEmail"
         :consent-text="settings.consentText"
-        :collective-enabled="settings.collectiveEnabled"
+        :collective-enabled="registrationType !== 'individual'"
+        :registration-type="registrationType"
         :collective-ticket-mode="settings.collectiveTicketMode"
         :collective-max-participants="settings.collectiveMaxParticipants"
+        :school-quota-enabled="settings.schoolQuotaEnabled"
+        :school-quota-enforced="schoolQuotaEnforced"
+        :schools="previewSchools"
         :preview-whatsapp-invite="previewWhatsappInvite"
         preview
       />

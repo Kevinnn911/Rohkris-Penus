@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS events (
   summary               VARCHAR(300) NULL,
   description           MEDIUMTEXT   NULL,
   cover_image_url       VARCHAR(2000) NULL,
+  cover_image_layout    VARCHAR(255)  NULL,
   start_at              DATETIME(3)  NULL,
   end_at                DATETIME(3)  NULL,
   location              VARCHAR(500) NULL,
@@ -167,6 +168,7 @@ CREATE TABLE IF NOT EXISTS news_posts (
   excerpt         VARCHAR(300)  NULL,
   body            MEDIUMTEXT    NULL,
   cover_image_url VARCHAR(2000) NULL,
+  cover_image_layout VARCHAR(255) NULL,
   event_id        CHAR(36)      NULL,
   status          ENUM('draft','published','archived') NOT NULL DEFAULT 'draft',
   published_at    DATETIME(3)   NULL,
@@ -263,10 +265,13 @@ CREATE TABLE IF NOT EXISTS event_forms (
   whatsapp_url         VARCHAR(500)      NULL,
   whatsapp_message     VARCHAR(500)      NULL,
   collective_enabled   TINYINT(1)        NOT NULL DEFAULT 0,
+  registration_type    ENUM('individual','collective','both') NOT NULL DEFAULT 'individual',
   collective_ticket_mode ENUM('group_single','per_participant') NOT NULL DEFAULT 'group_single',
   collective_max_participants SMALLINT UNSIGNED NOT NULL DEFAULT 20,
   collective_rep_phone_question_id VARCHAR(16) NULL,
   collective_participants_question_id VARCHAR(16) NULL,
+  school_quota_enabled TINYINT(1)        NOT NULL DEFAULT 0,
+  school_quotas_config MEDIUMTEXT        NULL,
   created_by           CHAR(36)          NULL,
   updated_by           CHAR(36)          NULL,
   created_at           DATETIME(3)       NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -313,6 +318,7 @@ CREATE TABLE IF NOT EXISTS form_responses (
   id               CHAR(36)          NOT NULL,
   form_id          CHAR(36)          NOT NULL,
   form_version     INT UNSIGNED      NOT NULL,
+  school_id        VARCHAR(32)       NULL,
   participant_count INT UNSIGNED     NOT NULL DEFAULT 1,
   respondent_email VARCHAR(254)      NULL,
   email_norm       VARCHAR(254)      NULL,
@@ -333,6 +339,7 @@ CREATE TABLE IF NOT EXISTS form_responses (
   UNIQUE KEY form_responses_edit_token_uq (edit_token_hash),
   KEY form_responses_form_submitted_idx (form_id, submitted_at),
   KEY form_responses_form_email_idx (form_id, email_norm),
+  KEY form_responses_form_school_idx (form_id, school_id),
   CONSTRAINT form_responses_form_fk FOREIGN KEY (form_id) REFERENCES event_forms (id) ON DELETE CASCADE,
   CONSTRAINT form_responses_answers_chk CHECK (JSON_VALID(answers))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -446,6 +453,8 @@ CREATE TABLE IF NOT EXISTS form_rate_events (
   KEY form_rate_events_created_idx (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Tandai migrasi bawaan allow_edit=0 sudah aktif pada instalasi baru
+-- Tandai migrasi bawaan allow_edit=0 dan sinkronisasi registration_type sudah aktif pada instalasi baru
 INSERT IGNORE INTO site_settings (id, `key`, value)
 VALUES ('00000000-0000-4000-8000-000000000001', 'migration_allow_edit_default_off_v1', '1');
+INSERT IGNORE INTO site_settings (id, `key`, value)
+VALUES ('00000000-0000-4000-8000-000000000002', 'migration_registration_type_sync_v1', '1');

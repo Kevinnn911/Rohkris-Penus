@@ -5,6 +5,7 @@ import { execute, isDbError, newId, query } from "~~/server/utils/db";
 let schemaEnsured: Promise<void> | null = null;
 
 const ALLOW_EDIT_MIGRATION_KEY = "migration_allow_edit_default_off_v1";
+const REGISTRATION_TYPE_SYNC_KEY = "migration_registration_type_sync_v1";
 
 function isIgnorableSchemaError(err: unknown): boolean {
   if (!isDbError(err)) return false;
@@ -28,14 +29,15 @@ async function isSchemaAlreadyComplete(): Promise<boolean> {
          FROM INFORMATION_SCHEMA.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE()
           AND (
-            (TABLE_NAME = 'event_forms' AND COLUMN_NAME IN ('whatsapp_enabled', 'collective_enabled', 'collective_participants_question_id'))
-            OR (TABLE_NAME = 'form_responses' AND COLUMN_NAME IN ('participant_count', 'idempotency_key'))
+            (TABLE_NAME = 'event_forms' AND COLUMN_NAME IN ('whatsapp_enabled', 'collective_enabled', 'collective_participants_question_id', 'registration_type', 'school_quota_enabled', 'school_quotas_config'))
+            OR (TABLE_NAME = 'form_responses' AND COLUMN_NAME IN ('participant_count', 'idempotency_key', 'school_id'))
             OR (TABLE_NAME = 'event_tickets' AND COLUMN_NAME IN ('representative_name', 'participant_count'))
             OR (TABLE_NAME = 'ticket_benefits' AND COLUMN_NAME IN ('total_qty', 'claimed_qty'))
-            OR (TABLE_NAME = 'events' AND COLUMN_NAME = 'ticket_design')
+            OR (TABLE_NAME = 'events' AND COLUMN_NAME IN ('ticket_design', 'cover_image_layout'))
+            OR (TABLE_NAME = 'news_posts' AND COLUMN_NAME = 'cover_image_layout')
           )`,
     );
-    if (cols.length < 10) return false;
+    if (cols.length < 16) return false;
 
     const tables = await query<{ tbl: string }>(
       `SELECT TABLE_NAME AS tbl
@@ -90,6 +92,32 @@ async function ensureAllowEditDefaultOffOnce(): Promise<void> {
 }
 
 /**
+ * Migrasi data satu kali untuk menyinkronkan formulir lama dengan collective_enabled=1
+ * agar registration_type terisi 'collective'.
+ */
+async function ensureRegistrationTypeSyncedOnce(): Promise<void> {
+  try {
+    const existing = await query<{ value: string | null }>(
+      "SELECT value FROM site_settings WHERE `key` = ? LIMIT 1",
+      [REGISTRATION_TYPE_SYNC_KEY],
+    );
+    if (existing.length > 0 && existing[0]?.value === "1") {
+      return;
+    }
+
+    await execute(
+      "UPDATE event_forms SET registration_type = 'collective' WHERE collective_enabled = 1 AND registration_type = 'individual'",
+    );
+    await execute(
+      "INSERT INTO site_settings (id, `key`, value) VALUES (?, ?, '1') ON DUPLICATE KEY UPDATE value = '1'",
+      [newId(), REGISTRATION_TYPE_SYNC_KEY],
+    );
+  } catch (err) {
+    console.error("Gagal menyinkronkan registration_type:", (err as Error).message);
+  }
+}
+
+/**
  * Penjaga skema idempoten di luar transaksi untuk memastikan kolom WhatsApp,
  * kolom Mode Perwakilan/Kolektif, kuantitas kupon, tabel ticket_participants,
  * serta migrasi satu kali allow_edit=0 telah dijalankan tanpa downtime.
@@ -134,6 +162,13 @@ export async function ensureExtendedFormTicketSchema(): Promise<void> {
         "ALTER TABLE ticket_benefits ADD COLUMN total_qty SMALLINT UNSIGNED NOT NULL DEFAULT 1 AFTER benefit_name",
         "ALTER TABLE ticket_benefits ADD COLUMN claimed_qty SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER total_qty",
         "ALTER TABLE events ADD COLUMN ticket_design VARCHAR(64) NOT NULL DEFAULT 'classic' AFTER registration_mode",
+        "ALTER TABLE events ADD COLUMN cover_image_layout VARCHAR(255) NULL AFTER cover_image_url",
+        "ALTER TABLE news_posts ADD COLUMN cover_image_layout VARCHAR(255) NULL AFTER cover_image_url",
+        "ALTER TABLE event_forms ADD COLUMN registration_type ENUM('individual','collective','both') NOT NULL DEFAULT 'individual' AFTER collective_enabled",
+        "ALTER TABLE event_forms ADD COLUMN school_quota_enabled TINYINT(1) NOT NULL DEFAULT 0 AFTER collective_participants_question_id",
+        "ALTER TABLE event_forms ADD COLUMN school_quotas_config MEDIUMTEXT NULL AFTER school_quota_enabled",
+        "ALTER TABLE form_responses ADD COLUMN school_id VARCHAR(32) NULL AFTER form_version",
+        "ALTER TABLE form_responses ADD INDEX form_responses_form_school_idx (form_id, school_id)",
         "ALTER TABLE form_responses ADD COLUMN idempotency_key VARCHAR(64) NULL AFTER dedupe_key",
         "ALTER TABLE form_responses ADD UNIQUE KEY form_responses_idempotency_uq (form_id, idempotency_key)",
       ];
@@ -152,6 +187,7 @@ export async function ensureExtendedFormTicketSchema(): Promise<void> {
     }
 
     await ensureAllowEditDefaultOffOnce();
+    await ensureRegistrationTypeSyncedOnce();
   })();
 
   return schemaEnsured;

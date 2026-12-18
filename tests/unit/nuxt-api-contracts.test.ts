@@ -486,8 +486,10 @@ describe("Sanitized public form settings & JSON body safety", () => {
       ticketEnabled: true,
       ticketDesign: "natal",
       collectiveEnabled: true,
+      registrationType: "collective",
       collectiveTicketMode: "per_participant",
       collectiveMaxParticipants: 15,
+      schoolQuotaEnabled: false,
     });
 
     const record = publicSettings as Record<string, unknown>;
@@ -503,6 +505,7 @@ describe("Sanitized public form settings & JSON body safety", () => {
       "ticketBenefitsConfig",
       "collectiveRepPhoneQuestionId",
       "collectiveParticipantsQuestionId",
+      "schoolQuotasConfig",
     ]) {
       expect(forbidden in record).toBe(false);
     }

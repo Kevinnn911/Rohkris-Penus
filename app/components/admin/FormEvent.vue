@@ -4,6 +4,7 @@ import { computed, reactive, ref, watch } from "vue";
 
 import type { AdminActionResult } from "#shared/types/admin";
 import { EVENT_CATEGORIES, type EventRow, type RegistrationMode } from "#shared/types/db";
+import { parseCoverImageLayout } from "#shared/utils/cover-layout";
 import { TICKET_DESIGNS, normalizeTicketDesign, type TicketDesignId } from "#shared/utils/tickets/designs";
 
 const props = defineProps<{
@@ -45,6 +46,7 @@ function buildInitialState(ev?: EventRow) {
     summary: ev?.summary ?? "",
     description: ev?.description ?? "",
     cover_image_url: ev?.cover_image_url ?? "",
+    cover_image_layout: parseCoverImageLayout(ev?.cover_image_layout),
     start_at: toDatetimeLocalValue(ev?.start_at),
     end_at: toDatetimeLocalValue(ev?.end_at),
     event_mode: ev?.event_mode ?? "tbd",
@@ -231,6 +233,13 @@ async function handleSubmit() {
         name="cover_image_url"
         label="Poster kegiatan"
         :error="err?.cover_image_url"
+      />
+      <AdminAturTataLetakFoto
+        v-if="form.cover_image_url"
+        v-model="form.cover_image_layout"
+        :image-url="form.cover_image_url"
+        card-label="Kartu Kegiatan (4:3)"
+        detail-label="Halaman Detail (16:9)"
       />
     </AdminFieldGroup>
 

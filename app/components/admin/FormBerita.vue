@@ -4,6 +4,7 @@ import { computed, reactive, ref, watch } from "vue";
 
 import type { AdminActionResult, AdminEventOption } from "#shared/types/admin";
 import type { NewsPostRow } from "#shared/types/db";
+import { parseCoverImageLayout } from "#shared/utils/cover-layout";
 
 const props = defineProps<{
   post?: NewsPostRow;
@@ -27,6 +28,7 @@ function buildInitialState(post?: NewsPostRow) {
     excerpt: post?.excerpt ?? "",
     body: post?.body ?? "",
     cover_image_url: post?.cover_image_url ?? "",
+    cover_image_layout: parseCoverImageLayout(post?.cover_image_layout),
     event_id: post?.event_id ?? "",
     status: post?.status ?? "draft",
   };
@@ -154,6 +156,13 @@ async function handleSubmit() {
         name="cover_image_url"
         label="Sampul berita"
         :error="err?.cover_image_url"
+      />
+      <AdminAturTataLetakFoto
+        v-if="form.cover_image_url"
+        v-model="form.cover_image_layout"
+        :image-url="form.cover_image_url"
+        card-label="Kartu Berita (4:3)"
+        detail-label="Halaman Berita (16:9)"
       />
     </AdminFieldGroup>
 

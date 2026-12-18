@@ -442,13 +442,13 @@ async function submitPencarian() {
               v-if="post.cover_image_url"
               class="relative aspect-[16/10] overflow-hidden rounded-inner bg-navy-100"
             >
-              <img
+              <SiteCoverImage
                 :src="post.cover_image_url"
                 alt=""
-                loading="lazy"
-                decoding="async"
-                class="absolute inset-0 size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
-              >
+                :layout="post.cover_image_layout"
+                hover-scale
+                class="absolute inset-0"
+              />
             </div>
             <div class="flex flex-1 flex-col px-3 pb-3 pt-4">
               <p class="text-xs text-navy-500">

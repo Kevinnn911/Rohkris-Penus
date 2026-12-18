@@ -11,6 +11,12 @@
  * sehingga jawaban tetap terhubung walau judul pertanyaan/opsi diubah.
  */
 
+import type {
+  FormRegistrationType,
+  SchoolQuotaItem,
+  SelectedSchoolData,
+} from "#shared/utils/forms/school-quota";
+
 /** Versi format dokumen definisi - naikkan bila bentuknya berubah tidak kompatibel. */
 export const FORM_SCHEMA_VERSION = 1 as const;
 
@@ -205,10 +211,13 @@ export type FormSettings = {
   whatsappUrl: string | null;
   whatsappMessage: string | null;
   collectiveEnabled: boolean;
+  registrationType: FormRegistrationType;
   collectiveTicketMode: CollectiveTicketMode;
   collectiveMaxParticipants: number;
   collectiveRepPhoneQuestionId: string | null;
   collectiveParticipantsQuestionId: string | null;
+  schoolQuotaEnabled: boolean;
+  schoolQuotasConfig: SchoolQuotaItem[];
 };
 
 // ---------------------------------------------------------------------------
@@ -240,15 +249,17 @@ export type AnswerValue =
   | CheckboxesAnswer
   | McGridAnswer
   | CheckboxGridAnswer
-  | CollectiveSubmissionData;
+  | CollectiveSubmissionData
+  | SelectedSchoolData;
 
 /** Jawaban berkunci id pertanyaan. */
 export type Answers = Record<string, AnswerValue>;
 
-/** Jawaban yang disimpan: hanya pertanyaan di jalur + urutan bagian yang dilalui + data kolektif opsional. */
+/** Jawaban yang disimpan: hanya pertanyaan di jalur + urutan bagian yang dilalui + data kolektif/sekolah opsional. */
 export type StoredAnswers = Answers & {
   _path?: string[];
   _collective?: CollectiveSubmissionData;
+  _school?: SelectedSchoolData;
 };
 
 // ---------------------------------------------------------------------------

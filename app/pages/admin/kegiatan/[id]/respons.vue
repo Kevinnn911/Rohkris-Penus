@@ -211,6 +211,7 @@ async function handleDeletedAll(): Promise<void> {
         <AdminResponsRingkasanRespons
           v-if="activeTab === 'ringkasan'"
           :summaries="data.summaries"
+          :school-summaries="data.schoolSummaries ?? []"
           :total="data.total"
         />
 
@@ -257,7 +258,7 @@ async function handleDeletedAll(): Promise<void> {
             deskripsi="Ubah atau kosongkan kata kunci pencarian untuk melihat seluruh respons."
           />
 
-          <AdminResponsResponsIndividu
+          <AdminResponsIndividu
             v-else
             :event-id="eventId"
             :nomor="currentNomor"
@@ -293,7 +294,7 @@ async function handleDeletedAll(): Promise<void> {
                 @deleted="handleDeletedSingle"
               />
             </template>
-          </AdminResponsResponsIndividu>
+          </AdminResponsIndividu>
         </template>
       </template>
     </template>

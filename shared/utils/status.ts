@@ -36,6 +36,8 @@ export type InternalFormSummary = {
    * sudah merupakan isian pendaftaran yang sah walau tanpa pertanyaan tambahan.
    */
   collectiveEnabled?: boolean;
+  /** True bila Kuota Per Sekolah aktif dan seluruh sekolah di daftar sudah bersisa 0. */
+  schoolsFull?: boolean;
 };
 
 /** Field yang relevan saja - memudahkan pengujian tanpa objek event penuh. */
@@ -145,6 +147,9 @@ function hitungStatus(
         const form = event.form;
         if (!form || !hasFillableInternalForm(form)) return "tanpa_pendaftaran";
         if (cekKuota && form.quota !== null && form.responseCount >= form.quota) {
+          return "kuota_penuh";
+        }
+        if (cekKuota && form.schoolsFull) {
           return "kuota_penuh";
         }
         return "daftar_terbuka";

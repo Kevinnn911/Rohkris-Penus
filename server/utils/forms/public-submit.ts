@@ -12,10 +12,25 @@ import {
 } from "#shared/types/forms";
 import { formatRentangKegiatan, formatTanggal } from "#shared/utils/date";
 import { resolveSubmissionParticipants, validateCollectivePayload } from "#shared/utils/forms/collective";
+import {
+  isSchoolQuotaEnforced,
+  parseSchoolQuotasConfig,
+  readSchoolFromAnswers,
+  resolveRegistrationType,
+  validateSchoolSelection,
+  type FormSubmissionMode,
+  type SchoolQuotaItem,
+} from "#shared/utils/forms/school-quota";
 import { isValidEmail, normalizeEmail, validateSubmission } from "#shared/utils/forms/validate-answers";
 import { resolveWhatsappInvite, type WhatsappInvite } from "#shared/utils/forms/whatsapp";
 import { canEditResponse, getRegistrationState } from "#shared/utils/status";
-import { cariResponsDariToken, readDefinition, summaryFromRow } from "~~/server/utils/data/forms";
+import {
+  cariResponsDariToken,
+  getSchoolUsageCounts,
+  readAnswers,
+  readDefinition,
+  summaryFromRow,
+} from "~~/server/utils/data/forms";
 import { getSiteSettings } from "~~/server/utils/data/public";
 import { execute, newId, nowDb, queryOne, transaction } from "~~/server/utils/db";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
@@ -127,8 +142,12 @@ async function muatKonteks(eventId: string): Promise<Konteks | null> {
   return { event, form, definition };
 }
 
-function pesanStatus(event: EventRow, form: EventFormRow): string | null {
-  const state = getRegistrationState({ ...event, form: summaryFromRow(form) });
+function pesanStatus(
+  event: EventRow,
+  form: EventFormRow,
+  usedBySchoolId?: ReadonlyMap<string, number>,
+): string | null {
+  const state = getRegistrationState({ ...event, form: summaryFromRow(form, usedBySchoolId) });
   switch (state) {
     case "daftar_terbuka":
       return null;
@@ -540,7 +559,18 @@ export async function submitPublicForm(
     return { ok: false, message: "Terlalu banyak kiriman dari jaringan ini. Coba lagi beberapa menit lagi." };
   }
 
-  const tertutup = pesanStatus(event, form);
+  const registrationType = resolveRegistrationType(form.registration_type, form.collective_enabled);
+  const schoolQuotaEnabled = Boolean(form.school_quota_enabled);
+  const configuredSchools = schoolQuotaEnabled
+    ? parseSchoolQuotasConfig(form.school_quotas_config)
+    : [];
+  const schoolQuotaEnforced = isSchoolQuotaEnforced(registrationType, schoolQuotaEnabled);
+  const initialSchoolUsage =
+    schoolQuotaEnforced && configuredSchools.length > 0
+      ? await getSchoolUsageCounts(form.id)
+      : new Map<string, number>();
+
+  const tertutup = pesanStatus(event, form, initialSchoolUsage);
   if (tertutup) return { ok: false, message: tertutup };
 
   const errors: Record<string, string> = {};
@@ -555,9 +585,30 @@ export async function submitPublicForm(
     errors._consent = "Centang persetujuan untuk melanjutkan.";
   }
 
-  const isCollectiveEnabled = Boolean(form.collective_enabled);
-  const rawCollective = isCollectiveEnabled ? parseJsonField(formData, "collective") : null;
-  const collectiveCheck = isCollectiveEnabled
+  let submissionMode: FormSubmissionMode =
+    registrationType === "collective" ? "collective" : "individual";
+  if (registrationType === "both") {
+    const rawMode = String(formData.get("submissionMode") ?? "").trim();
+    if (rawMode === "collective" || rawMode === "individual") {
+      submissionMode = rawMode;
+    } else {
+      errors._mode = "Pilih jenis pendaftaran (Perorangan atau Perwakilan / PJ).";
+    }
+  }
+
+  let selectedSchool: SchoolQuotaItem | null = null;
+  if (schoolQuotaEnabled && configuredSchools.length > 0) {
+    const schoolCheck = validateSchoolSelection(formData.get("schoolId"), configuredSchools);
+    if (!schoolCheck.ok) {
+      errors._school = schoolCheck.message;
+    } else {
+      selectedSchool = schoolCheck.school;
+    }
+  }
+
+  const isCollectiveSubmission = submissionMode === "collective";
+  const rawCollective = isCollectiveSubmission ? parseJsonField(formData, "collective") : null;
+  const collectiveCheck = isCollectiveSubmission
     ? validateCollectivePayload(rawCollective, form.collective_max_participants ?? 20)
     : null;
   if (collectiveCheck && !collectiveCheck.ok) {
@@ -578,6 +629,9 @@ export async function submitPublicForm(
 
   const responseId = newId();
   const answers: StoredAnswers = { ...hasil.answers };
+  if (selectedSchool) {
+    answers._school = { id: selectedSchool.id, name: selectedSchool.name };
+  }
   if (collectiveCheck && collectiveCheck.ok) {
     answers._collective = collectiveCheck.data;
   }
@@ -599,7 +653,7 @@ export async function submitPublicForm(
     answers,
     definition,
     ticketNameQuestionId: form.ticket_name_question_id,
-    collectiveEnabled: isCollectiveEnabled,
+    collectiveEnabled: isCollectiveSubmission,
     collectiveRepPhoneQuestionId: form.collective_rep_phone_question_id,
     collectiveParticipantsQuestionId: form.collective_participants_question_id,
   });
@@ -617,6 +671,22 @@ export async function submitPublicForm(
           ? "Maaf, kuota peserta sudah penuh."
           : `Maaf, sisa kuota tinggal ${sisa} peserta, sedangkan Anda mendaftarkan ${headcount} peserta.`,
     };
+  }
+  if (schoolQuotaEnforced && selectedSchool && selectedSchool.quota !== null) {
+    const usedSchool = initialSchoolUsage.get(selectedSchool.id) ?? 0;
+    if (usedSchool + headcount > selectedSchool.quota) {
+      const sisaSekolah = Math.max(0, selectedSchool.quota - usedSchool);
+      const msg =
+        sisaSekolah <= 0
+          ? `Maaf, kuota untuk ${selectedSchool.name} sudah penuh.`
+          : `Maaf, sisa kuota ${selectedSchool.name} tinggal ${sisaSekolah} kursi, sedangkan Anda mendaftarkan ${headcount} peserta.`;
+      return {
+        ok: false,
+        reload: true,
+        message: msg,
+        errors: { _school: msg },
+      };
+    }
   }
   if (form.limit_one_per_email && emailNorm) {
     const dupPre = await queryOne<{ id: string }>(
@@ -647,7 +717,7 @@ export async function submitPublicForm(
     return { ok: false, message: "Berkas gagal disimpan. Coba lagi beberapa saat lagi." };
   }
 
-  let hasilTx:
+  type SubmitTxResult =
     | { ok: true }
     | {
         ok: true;
@@ -658,11 +728,13 @@ export async function submitPublicForm(
           email_status: string;
         };
       }
-    | { ok: false; message: string; errors?: Record<string, string> };
+    | { ok: false; message: string; errors?: Record<string, string>; reload?: boolean };
+
+  let hasilTx: SubmitTxResult;
 
   try {
     hasilTx = await withFormWriteLock(form.id, () =>
-      transaction(async (tx) => {
+      transaction<SubmitTxResult>(async (tx): Promise<SubmitTxResult> => {
         if (idempotencyKey) {
           const [existingIdem] = await tx.query<{
             id: string;
@@ -686,10 +758,26 @@ export async function submitPublicForm(
         if (kunciForm.version !== form.version) {
           return {
             ok: false,
+            reload: true,
             message: "Formulir baru saja diperbarui panitia. Muat ulang halaman.",
           } as const;
         }
-        const ditutup = pesanStatus(event, kunciForm);
+
+        const txRegType = resolveRegistrationType(
+          kunciForm.registration_type,
+          kunciForm.collective_enabled,
+        );
+        const txSchoolEnabled = Boolean(kunciForm.school_quota_enabled);
+        const txSchoolEnforced = isSchoolQuotaEnforced(txRegType, txSchoolEnabled);
+        const txSchools = txSchoolEnabled
+          ? parseSchoolQuotasConfig(kunciForm.school_quotas_config)
+          : [];
+        const txSchoolUsage =
+          txSchoolEnforced && txSchools.length > 0
+            ? await getSchoolUsageCounts(form.id, tx)
+            : new Map<string, number>();
+
+        const ditutup = pesanStatus(event, kunciForm, txSchoolUsage);
         if (ditutup) return { ok: false, message: ditutup } as const;
 
         if (kunciForm.quota !== null && kunciForm.response_count + headcount > kunciForm.quota) {
@@ -701,6 +789,36 @@ export async function submitPublicForm(
                 ? "Maaf, kuota peserta sudah penuh."
                 : `Maaf, sisa kuota tinggal ${sisa} peserta, sedangkan Anda mendaftarkan ${headcount} peserta.`,
           } as const;
+        }
+
+        if (txSchoolEnabled && txSchools.length > 0) {
+          const matchedTxSchool = selectedSchool
+            ? txSchools.find((s) => s.id === selectedSchool.id)
+            : null;
+          if (!matchedTxSchool) {
+            return {
+              ok: false,
+              reload: true,
+              message: "Daftar sekolah baru saja diperbarui panitia. Muat ulang halaman.",
+              errors: { _school: "Pilihan sekolah tidak lagi tersedia." },
+            } as const;
+          }
+          if (txSchoolEnforced && matchedTxSchool.quota !== null) {
+            const usedSchool = txSchoolUsage.get(matchedTxSchool.id) ?? 0;
+            if (usedSchool + headcount > matchedTxSchool.quota) {
+              const sisaSekolah = Math.max(0, matchedTxSchool.quota - usedSchool);
+              const msg =
+                sisaSekolah <= 0
+                  ? `Maaf, kuota untuk ${matchedTxSchool.name} sudah penuh.`
+                  : `Maaf, sisa kuota ${matchedTxSchool.name} tinggal ${sisaSekolah} kursi, sedangkan Anda mendaftarkan ${headcount} peserta.`;
+              return {
+                ok: false,
+                reload: true,
+                message: msg,
+                errors: { _school: msg },
+              } as const;
+            }
+          }
         }
 
         if (kunciForm.limit_one_per_email && emailNorm) {
@@ -719,13 +837,14 @@ export async function submitPublicForm(
 
         await tx.execute(
           `INSERT INTO form_responses
-             (id, form_id, form_version, participant_count, respondent_email, email_norm, dedupe_key, idempotency_key, answers, edit_token_hash,
+             (id, form_id, form_version, school_id, participant_count, respondent_email, email_norm, dedupe_key, idempotency_key, answers, edit_token_hash,
               email_status, ip, user_agent)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             responseId,
             form.id,
             kunciForm.version,
+            selectedSchool?.id ?? null,
             headcount,
             recipientEmail,
             emailNorm,
@@ -800,7 +919,7 @@ export async function submitPublicForm(
 
   if (!hasilTx.ok) {
     await hapusBerkasFormulir(kunci);
-    return { ok: false, message: hasilTx.message, errors: hasilTx.errors };
+    return { ok: false, message: hasilTx.message, errors: hasilTx.errors, reload: hasilTx.reload };
   }
 
   if ("idempotentReplay" in hasilTx && hasilTx.idempotentReplay) {
@@ -923,9 +1042,38 @@ export async function updatePublicFormResponse(
   const errors: Record<string, string> = {};
   if (form.consent_text && formData.get("consent") !== "on") errors._consent = "Centang persetujuan untuk melanjutkan.";
 
-  const isCollectiveEnabled = Boolean(form.collective_enabled);
-  const rawCollective = isCollectiveEnabled ? parseJsonField(formData, "collective") : null;
-  const collectiveCheck = isCollectiveEnabled
+  const registrationTypeEdit = resolveRegistrationType(
+    form.registration_type,
+    form.collective_enabled,
+  );
+  const existingAnswersEdit = readAnswers(response.answers);
+  const existingSchoolEdit = readSchoolFromAnswers(existingAnswersEdit);
+  const existingSchoolIdEdit = response.school_id ?? existingSchoolEdit?.id ?? null;
+  const isCollectiveEdit =
+    registrationTypeEdit === "collective" ||
+    (registrationTypeEdit === "both" && Boolean(existingAnswersEdit._collective));
+
+  const schoolQuotaEnabledEdit = Boolean(form.school_quota_enabled);
+  const configuredSchoolsEdit = schoolQuotaEnabledEdit
+    ? parseSchoolQuotasConfig(form.school_quotas_config)
+    : [];
+  let selectedSchoolEdit: { id: string; name: string; quota: number | null } | null = null;
+  if (schoolQuotaEnabledEdit && configuredSchoolsEdit.length > 0) {
+    const rawSchoolId = String(formData.get("schoolId") ?? "").trim();
+    const checkEdit = validateSchoolSelection(rawSchoolId, configuredSchoolsEdit);
+    if (checkEdit.ok) {
+      selectedSchoolEdit = checkEdit.school;
+    } else if (existingSchoolEdit && rawSchoolId === existingSchoolIdEdit) {
+      selectedSchoolEdit = { id: existingSchoolEdit.id, name: existingSchoolEdit.name, quota: null };
+    } else {
+      errors._school = checkEdit.message;
+    }
+  } else if (existingSchoolEdit) {
+    selectedSchoolEdit = { id: existingSchoolEdit.id, name: existingSchoolEdit.name, quota: null };
+  }
+
+  const rawCollective = isCollectiveEdit ? parseJsonField(formData, "collective") : null;
+  const collectiveCheck = isCollectiveEdit
     ? validateCollectivePayload(rawCollective, form.collective_max_participants ?? 20)
     : null;
   if (collectiveCheck && !collectiveCheck.ok) {
@@ -962,6 +1110,9 @@ export async function updatePublicFormResponse(
 
   const dipakai = new Set(hasil.fileQuestionIds);
   const answers: StoredAnswers = { ...hasil.answers };
+  if (selectedSchoolEdit) {
+    answers._school = { id: selectedSchoolEdit.id, name: selectedSchoolEdit.name };
+  }
   if (collectiveCheck && collectiveCheck.ok) {
     answers._collective = collectiveCheck.data;
   }
@@ -1003,7 +1154,7 @@ export async function updatePublicFormResponse(
     answers,
     definition,
     ticketNameQuestionId: form.ticket_name_question_id,
-    collectiveEnabled: isCollectiveEnabled,
+    collectiveEnabled: isCollectiveEdit,
     collectiveRepPhoneQuestionId: form.collective_rep_phone_question_id,
     collectiveParticipantsQuestionId: form.collective_participants_question_id,
   });
@@ -1019,8 +1170,12 @@ export async function updatePublicFormResponse(
           "SELECT * FROM event_forms WHERE id = ? FOR UPDATE",
           [form.id],
         );
-        const [kunciResp] = await tx.query<{ id: string; participant_count?: number }>(
-          "SELECT id, participant_count FROM form_responses WHERE id = ? FOR UPDATE",
+        const [kunciResp] = await tx.query<{
+          id: string;
+          participant_count?: number;
+          school_id?: string | null;
+        }>(
+          "SELECT id, participant_count, school_id FROM form_responses WHERE id = ? FOR UPDATE",
           [response.id],
         );
         if (!kunciForm || !kunciResp) throw new Error("RESPONS_HILANG");
@@ -1035,6 +1190,7 @@ export async function updatePublicFormResponse(
         }
 
         const oldCount = Math.max(1, Number(kunciResp.participant_count ?? 1));
+        const oldSchoolId = kunciResp.school_id ?? null;
         const delta = headcount - oldCount;
         if (delta > 0 && kunciForm.quota !== null && kunciForm.response_count + delta > kunciForm.quota) {
           const sisa = Math.max(0, kunciForm.quota - kunciForm.response_count);
@@ -1045,14 +1201,42 @@ export async function updatePublicFormResponse(
           throw new Error("KUOTA_TIDAK_CUKUP");
         }
 
+        const txEditRegType = resolveRegistrationType(
+          kunciForm.registration_type,
+          kunciForm.collective_enabled,
+        );
+        const txEditSchoolEnforced = isSchoolQuotaEnforced(
+          txEditRegType,
+          kunciForm.school_quota_enabled,
+        );
+        if (txEditSchoolEnforced && selectedSchoolEdit) {
+          const txEditSchools = parseSchoolQuotasConfig(kunciForm.school_quotas_config);
+          const matchedTarget = txEditSchools.find((s) => s.id === selectedSchoolEdit.id);
+          if (matchedTarget && matchedTarget.quota !== null) {
+            const txUsage = await getSchoolUsageCounts(form.id, tx);
+            const currentUsed = txUsage.get(matchedTarget.id) ?? 0;
+            const effectiveUsed =
+              oldSchoolId === matchedTarget.id ? Math.max(0, currentUsed - oldCount) : currentUsed;
+            if (effectiveUsed + headcount > matchedTarget.quota) {
+              const sisaSekolah = Math.max(0, matchedTarget.quota - effectiveUsed);
+              editTxError =
+                sisaSekolah <= 0
+                  ? `Maaf, kuota untuk ${matchedTarget.name} sudah penuh.`
+                  : `Maaf, sisa kuota ${matchedTarget.name} tinggal ${sisaSekolah} kursi, sedangkan Anda mendaftarkan ${headcount} peserta.`;
+              throw new Error("KUOTA_TIDAK_CUKUP");
+            }
+          }
+        }
+
         await tx.execute(
           `UPDATE form_responses
-              SET answers = ?, participant_count = ?, respondent_email = ?, email_norm = ?,
+              SET answers = ?, school_id = ?, participant_count = ?, respondent_email = ?, email_norm = ?,
                   form_version = ?, edited_at = ?, edit_count = edit_count + 1,
                   email_status = ?
             WHERE id = ?`,
           [
             JSON.stringify(answers),
+            selectedSchoolEdit?.id ?? null,
             headcount,
             recipientEmailEdit,
             recipientEmailNormEdit,

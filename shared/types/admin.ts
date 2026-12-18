@@ -12,6 +12,7 @@ import type {
   TicketWithBenefits,
 } from "#shared/types/db";
 import type { FormDefinition, FormSettings, StoredAnswers } from "#shared/types/forms";
+import type { SchoolResponseSummary } from "#shared/utils/forms/school-quota";
 import type { QuestionSummary } from "#shared/utils/forms/summary";
 import type { InternalFormSummary } from "#shared/utils/status";
 
@@ -28,6 +29,7 @@ export type AdminEventFormResponse = {
   version: number;
   responseCount: number;
   lockedIds: string[];
+  schoolUsage?: Record<string, number>;
   emailConfigured: boolean;
   modeInternal: boolean;
 };
@@ -75,6 +77,7 @@ export type AdminEventResponsesResponse = {
   responses: AdminEventResponseItem[];
   versions: Record<string, FormDefinition>;
   summaries: QuestionSummary[];
+  schoolSummaries?: SchoolResponseSummary[];
   total: number;
   totalPeserta: number;
 };

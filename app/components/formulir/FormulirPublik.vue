@@ -24,6 +24,11 @@ import {
   COLLECTIVE_PHONE_MAX_LENGTH,
   validateCollectivePayload,
 } from "#shared/utils/forms/collective";
+import type {
+  FormRegistrationType,
+  FormSubmissionMode,
+  SchoolQuotaOption,
+} from "#shared/utils/forms/school-quota";
 import { isValidEmail, validateSection } from "#shared/utils/forms/validate-answers";
 import type { WhatsappInvite } from "#shared/utils/forms/whatsapp";
 
@@ -65,8 +70,15 @@ const props = withDefaults(
     collectEmail: boolean;
     consentText: string | null;
     collectiveEnabled?: boolean;
+    registrationType?: FormRegistrationType;
+    initialSubmissionMode?: FormSubmissionMode;
+    modeLocked?: boolean;
     collectiveTicketMode?: CollectiveTicketMode;
     collectiveMaxParticipants?: number;
+    schoolQuotaEnabled?: boolean;
+    schoolQuotaEnforced?: boolean;
+    schools?: SchoolQuotaOption[];
+    initialSchoolId?: string | null;
     remainingQuota?: number | null;
     initialCollective?: CollectiveSubmissionData | null;
     onSubmit?: KirimFn;
@@ -84,8 +96,15 @@ const props = withDefaults(
   {
     formId: undefined,
     collectiveEnabled: false,
+    registrationType: undefined,
+    initialSubmissionMode: undefined,
+    modeLocked: false,
     collectiveTicketMode: "group_single",
     collectiveMaxParticipants: COLLECTIVE_DEFAULT_MAX_PARTICIPANTS,
+    schoolQuotaEnabled: false,
+    schoolQuotaEnforced: false,
+    schools: () => [],
+    initialSchoolId: null,
     remainingQuota: null,
     initialCollective: null,
     onSubmit: undefined,
@@ -100,6 +119,33 @@ const props = withDefaults(
   },
 );
 
+const effectiveRegistrationType = computed<FormRegistrationType>(
+  () => props.registrationType ?? (props.collectiveEnabled ? "collective" : "individual"),
+);
+
+const submissionMode = ref<FormSubmissionMode>(
+  props.initialSubmissionMode ??
+    (effectiveRegistrationType.value === "collective" ? "collective" : "individual"),
+);
+
+const isCollectiveActive = computed(
+  () =>
+    effectiveRegistrationType.value === "collective" ||
+    (effectiveRegistrationType.value === "both" && submissionMode.value === "collective"),
+);
+
+const showSchoolDropdown = computed(
+  () => Boolean(props.schoolQuotaEnabled) && props.schools.length > 0,
+);
+
+const selectedSchoolId = ref<string>(props.initialSchoolId ?? "");
+const selectedSchool = computed<SchoolQuotaOption | null>(
+  () => props.schools.find((s) => s.id === selectedSchoolId.value) ?? null,
+);
+const selectedSchoolRemaining = computed<number | null>(() =>
+  props.schoolQuotaEnforced && selectedSchool.value ? selectedSchool.value.remaining : null,
+);
+
 const maxParticipants = computed(() =>
   Math.min(
     100,
@@ -108,10 +154,14 @@ const maxParticipants = computed(() =>
 );
 
 const effectiveMaxParticipants = computed(() => {
+  let cap = maxParticipants.value;
   if (props.remainingQuota !== null && props.remainingQuota !== undefined && props.remainingQuota > 0) {
-    return Math.max(1, Math.min(maxParticipants.value, props.remainingQuota));
+    cap = Math.min(cap, props.remainingQuota);
   }
-  return maxParticipants.value;
+  if (selectedSchoolRemaining.value !== null && selectedSchoolRemaining.value > 0) {
+    cap = Math.min(cap, selectedSchoolRemaining.value);
+  }
+  return Math.max(1, cap);
 });
 
 const answers = ref<Answers>({ ...props.initialAnswers });
@@ -169,9 +219,28 @@ onMounted(() => {
       repOrg?: string;
       repIncluded?: boolean;
       participants?: Array<{ name?: string; note?: string }>;
+      schoolId?: string;
+      submissionMode?: FormSubmissionMode;
       idempotencyKey?: string;
     };
     let restoredAny = false;
+    if (
+      effectiveRegistrationType.value === "both" &&
+      !props.modeLocked &&
+      (parsed.submissionMode === "individual" || parsed.submissionMode === "collective")
+    ) {
+      submissionMode.value = parsed.submissionMode;
+      restoredAny = true;
+    }
+    if (showSchoolDropdown.value && typeof parsed.schoolId === "string" && parsed.schoolId.trim()) {
+      const matched = props.schools.find((s) => s.id === parsed.schoolId);
+      const selectable =
+        matched && (!props.schoolQuotaEnforced || matched.remaining === null || matched.remaining > 0);
+      if (selectable) {
+        selectedSchoolId.value = matched.id;
+        restoredAny = true;
+      }
+    }
     if (parsed.answers && typeof parsed.answers === "object" && Object.keys(parsed.answers).length > 0) {
       answers.value = { ...answers.value, ...parsed.answers };
       restoredAny = true;
@@ -180,7 +249,7 @@ onMounted(() => {
       email.value = parsed.email;
       restoredAny = true;
     }
-    if (props.collectiveEnabled) {
+    if (effectiveRegistrationType.value !== "individual") {
       if (typeof parsed.repName === "string" && parsed.repName.trim()) {
         repName.value = parsed.repName;
         restoredAny = true;
@@ -219,7 +288,17 @@ onMounted(() => {
 
 let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
 watch(
-  [answers, email, repName, repPhone, repOrg, repIncluded, participantRows],
+  [
+    answers,
+    email,
+    repName,
+    repPhone,
+    repOrg,
+    repIncluded,
+    participantRows,
+    selectedSchoolId,
+    submissionMode,
+  ],
   () => {
     const key = draftStorageKey.value;
     if (!key || selesai.value || typeof window === "undefined") return;
@@ -236,6 +315,8 @@ watch(
             repOrg: repOrg.value,
             repIncluded: repIncluded.value,
             participants: participantRows.value.map((r) => ({ name: r.name, note: r.note })),
+            schoolId: selectedSchoolId.value,
+            submissionMode: submissionMode.value,
             idempotencyKey: idempotencyKey.value,
           }),
         );
@@ -268,6 +349,10 @@ function resetDraf() {
   participantRows.value = [
     { _uid: nextRowUid(), name: props.initialCollective?.repName ?? "", note: "" },
   ];
+  selectedSchoolId.value = props.initialSchoolId ?? "";
+  submissionMode.value =
+    props.initialSubmissionMode ??
+    (effectiveRegistrationType.value === "collective" ? "collective" : "individual");
   files.value = {};
   errors.value = {};
   pesan.value = null;
@@ -428,6 +513,8 @@ function gulirKeAtas() {
 function cariBagianUntukGalat(errorKey: string): number | null {
   if (
     errorKey === "_email" ||
+    errorKey === "_mode" ||
+    errorKey === "_school" ||
     errorKey.startsWith("_rep_") ||
     errorKey === "_participants" ||
     errorKey.startsWith("_participant_")
@@ -475,10 +562,29 @@ function cekBagian(): Record<string, string> {
     if (!cleanEmail) e._email = "Alamat email wajib diisi.";
     else if (!isValidEmail(cleanEmail)) e._email = "Masukkan alamat email yang valid.";
   }
-  if (indeks.value === 0 && props.collectiveEnabled) {
+  if (indeks.value === 0 && showSchoolDropdown.value) {
+    if (!selectedSchool.value) {
+      e._school = "Pilih asal sekolah terlebih dahulu.";
+    } else if (
+      props.schoolQuotaEnforced &&
+      selectedSchool.value.remaining !== null &&
+      selectedSchool.value.remaining <= 0
+    ) {
+      e._school = `Maaf, kuota untuk ${selectedSchool.value.name} sudah penuh.`;
+    }
+  }
+  if (indeks.value === 0 && isCollectiveActive.value) {
     const checkCol = validateCollectivePayload(susunPayloadKolektif(), effectiveMaxParticipants.value);
     if (!checkCol.ok) {
       Object.assign(e, checkCol.errors);
+    }
+    if (
+      props.schoolQuotaEnforced &&
+      selectedSchool.value &&
+      selectedSchool.value.remaining !== null &&
+      participantRows.value.length > selectedSchool.value.remaining
+    ) {
+      e._participants = `Sisa kuota ${selectedSchool.value.name} tinggal ${selectedSchool.value.remaining} kursi. Kurangi jumlah peserta agar sesuai sisa kuota.`;
     }
   }
   Object.assign(e, validateSection(section.value, answers.value, hitungBerkas()));
@@ -516,9 +622,13 @@ function bangunPayload(): FormData {
   fd.append("answers", JSON.stringify(answers.value));
   fd.append("token", props.token);
   fd.append("idempotencyKey", idempotencyKey.value);
+  fd.append("submissionMode", isCollectiveActive.value ? "collective" : "individual");
   if (props.collectEmail) fd.append("email", email.value.trim());
+  if (showSchoolDropdown.value && selectedSchoolId.value) {
+    fd.append("schoolId", selectedSchoolId.value);
+  }
   if (consent.value) fd.append("consent", "on");
-  if (props.collectiveEnabled) {
+  if (isCollectiveActive.value) {
     fd.append("collective", JSON.stringify(susunPayloadKolektif()));
   }
 
@@ -672,6 +782,36 @@ function onParticipantNoteInput(index: number, event: Event) {
   ubahBarisPeserta(index, { note: target.value });
 }
 
+function setSubmissionMode(mode: FormSubmissionMode) {
+  if (props.modeLocked) return;
+  submissionMode.value = mode;
+  hapusGalat("_mode");
+  if (mode === "individual") {
+    for (const k of Object.keys(errors.value)) {
+      if (k.startsWith("_rep_") || k === "_participants" || k.startsWith("_participant_")) {
+        hapusGalat(k);
+      }
+    }
+  }
+}
+
+function onSchoolChange(event: Event) {
+  const target = event.target as HTMLSelectElement;
+  selectedSchoolId.value = target.value;
+  hapusGalat("_school");
+  hapusGalat("_participants");
+}
+
+function schoolOptionLabel(sch: SchoolQuotaOption): string {
+  if (!props.schoolQuotaEnforced || sch.remaining === null) {
+    return sch.name;
+  }
+  if (sch.remaining <= 0) {
+    return `${sch.name} (Penuh)`;
+  }
+  return `${sch.name} (sisa ${sch.remaining})`;
+}
+
 function reloadPage() {
   window.location.reload();
 }
@@ -815,8 +955,181 @@ function reloadPage() {
           </p>
         </FormulirKartu>
 
-        <!-- BLOK PENDAFTARAN PERWAKILAN & DAFTAR PESERTA (Aktif bila collectiveEnabled = true) -->
-        <template v-if="si === 0 && collectiveEnabled">
+        <!-- PEMILIH MODE PENDAFTARAN (Khusus Mode Keduanya: Perorangan & PJ) -->
+        <FormulirKartu
+          v-if="si === 0 && effectiveRegistrationType === 'both'"
+          :galat="Boolean(errors._mode)"
+          data-q="_mode"
+        >
+          <fieldset>
+            <legend class="block text-md font-semibold text-navy-950">
+              Jenis Pendaftaran
+              <span aria-hidden="true" class="ml-1 text-danger-600">*</span>
+              <span class="sr-only"> (wajib)</span>
+            </legend>
+            <p class="mt-1 text-sm text-navy-600">
+              {{
+                modeLocked
+                  ? "Jenis pendaftaran tidak dapat diubah saat mengoreksi jawaban."
+                  : "Pilih apakah Anda mendaftar sendiri atau mendaftarkan rombongan sebagai perwakilan (PJ)."
+              }}
+            </p>
+            <div class="mt-3 grid gap-3 sm:grid-cols-2">
+              <label
+                :class="
+                  cn(
+                    'relative flex items-start gap-3 rounded-2xl border p-4 transition-[border-color,background-color] duration-150',
+                    modeLocked ? 'cursor-not-allowed opacity-80' : 'cursor-pointer',
+                    submissionMode === 'individual'
+                      ? 'border-navy-950 bg-gold-50'
+                      : 'border-navy-200 bg-white hover:border-navy-300',
+                  )
+                "
+              >
+                <input
+                  type="radio"
+                  name="formulir_submission_mode"
+                  value="individual"
+                  :checked="submissionMode === 'individual'"
+                  :disabled="modeLocked"
+                  class="mt-0.5 size-4 shrink-0 accent-navy-950"
+                  @change="setSubmissionMode('individual')"
+                >
+                <span>
+                  <span class="block text-sm font-semibold text-navy-950">
+                    Daftar Sendiri (Perorangan)
+                  </span>
+                  <span class="mt-0.5 block text-xs leading-relaxed text-navy-600">
+                    Mengisi pendaftaran untuk 1 orang peserta saja.
+                  </span>
+                </span>
+              </label>
+
+              <label
+                :class="
+                  cn(
+                    'relative flex items-start gap-3 rounded-2xl border p-4 transition-[border-color,background-color] duration-150',
+                    modeLocked ? 'cursor-not-allowed opacity-80' : 'cursor-pointer',
+                    submissionMode === 'collective'
+                      ? 'border-navy-950 bg-gold-50'
+                      : 'border-navy-200 bg-white hover:border-navy-300',
+                  )
+                "
+              >
+                <input
+                  type="radio"
+                  name="formulir_submission_mode"
+                  value="collective"
+                  :checked="submissionMode === 'collective'"
+                  :disabled="modeLocked"
+                  class="mt-0.5 size-4 shrink-0 accent-navy-950"
+                  @change="setSubmissionMode('collective')"
+                >
+                <span>
+                  <span class="block text-sm font-semibold text-navy-950">
+                    Daftar sebagai Perwakilan (PJ)
+                  </span>
+                  <span class="mt-0.5 block text-xs leading-relaxed text-navy-600">
+                    Mendaftarkan rombongan hingga {{ maxParticipants }} peserta dalam satu kiriman.
+                  </span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+          <p
+            v-if="errors._mode"
+            role="alert"
+            class="mt-2 flex items-start gap-1.5 text-sm font-medium text-danger-700"
+          >
+            <UiIcon name="alert" class="mt-px size-4 shrink-0" />
+            {{ errors._mode }}
+          </p>
+        </FormulirKartu>
+
+        <!-- DROPDOWN ASAL SEKOLAH & KUOTA PER SEKOLAH -->
+        <FormulirKartu
+          v-if="si === 0 && showSchoolDropdown"
+          :galat="Boolean(errors._school)"
+          data-q="_school"
+        >
+          <label for="formulir-sekolah" class="block text-md font-semibold text-navy-950">
+            Asal Sekolah
+            <span aria-hidden="true" class="ml-1 text-danger-600">*</span>
+            <span class="sr-only"> (wajib)</span>
+          </label>
+          <p id="formulir-sekolah-desk" class="mt-1 text-sm text-navy-600">
+            {{
+              schoolQuotaEnforced
+                ? "Pilih asal sekolah Anda. Sisa kuota masing-masing sekolah ditampilkan langsung di samping nama sekolah."
+                : "Pilih asal sekolah rombongan yang Anda wakili."
+            }}
+          </p>
+          <div class="relative mt-3">
+            <select
+              id="formulir-sekolah"
+              :value="selectedSchoolId"
+              :disabled="pending"
+              :aria-invalid="errors._school ? true : undefined"
+              :aria-describedby="
+                errors._school ? 'formulir-sekolah-desk formulir-sekolah-err' : 'formulir-sekolah-desk'
+              "
+              :class="
+                cn(
+                  'block min-h-12 w-full cursor-pointer appearance-none rounded-2xl border bg-white py-3 pr-11 pl-4 text-md text-navy-950 transition-[border-color,box-shadow] duration-150 ease-out focus:border-navy-950 focus:ring-4 focus:ring-gold-200 focus:outline-none',
+                  errors._school ? 'border-danger-500 bg-danger-50' : 'border-navy-200 hover:border-navy-300',
+                )
+              "
+              @change="onSchoolChange"
+            >
+              <option value="">-- Pilih asal sekolah --</option>
+              <option
+                v-for="sch in schools"
+                :key="sch.id"
+                :value="sch.id"
+                :disabled="schoolQuotaEnforced && sch.remaining !== null && sch.remaining <= 0"
+              >
+                {{ schoolOptionLabel(sch) }}
+              </option>
+            </select>
+            <UiIcon
+              name="chevron-down"
+              class="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-navy-500"
+            />
+          </div>
+          <div
+            v-if="schoolQuotaEnforced && selectedSchool && selectedSchool.remaining !== null"
+            class="mt-2.5 flex flex-wrap items-center gap-2"
+          >
+            <span
+              :class="
+                cn(
+                  'inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold tabular-nums',
+                  selectedSchool.remaining <= 0
+                    ? 'border-danger-500/30 bg-danger-50 text-danger-700'
+                    : 'border-navy-200 bg-ivory-50 text-navy-800',
+                )
+              "
+            >
+              {{
+                selectedSchool.remaining <= 0
+                  ? `Kuota ${selectedSchool.name} sudah penuh`
+                  : `Sisa kuota ${selectedSchool.name}: ${selectedSchool.remaining} kursi`
+              }}
+            </span>
+          </div>
+          <p
+            v-if="errors._school"
+            id="formulir-sekolah-err"
+            role="alert"
+            class="mt-2 flex items-start gap-1.5 text-sm font-medium text-danger-700"
+          >
+            <UiIcon name="alert" class="mt-px size-4 shrink-0" />
+            {{ errors._school }}
+          </p>
+        </FormulirKartu>
+
+        <!-- BLOK PENDAFTARAN PERWAKILAN & DAFTAR PESERTA (Aktif bila isCollectiveActive = true) -->
+        <template v-if="si === 0 && isCollectiveActive">
           <FormulirKartu :galat="Boolean(errors._rep_name || errors._rep_phone || errors._rep_org)">
             <div class="flex items-start gap-3 border-b border-navy-100 pb-4">
               <span
@@ -900,7 +1213,11 @@ function reloadPage() {
 
                 <div data-q="_rep_org">
                   <label for="formulir-rep-org" class="block text-sm font-semibold text-navy-950">
-                    Kelas / Sekolah / Instansi (Opsional)
+                    {{
+                      showSchoolDropdown
+                        ? "Kelas / Keterangan Tambahan (Opsional)"
+                        : "Kelas / Sekolah / Instansi (Opsional)"
+                    }}
                   </label>
                   <input
                     id="formulir-rep-org"
@@ -908,7 +1225,11 @@ function reloadPage() {
                     autocomplete="organization"
                     :maxlength="COLLECTIVE_NOTE_MAX_LENGTH"
                     :value="repOrg"
-                    placeholder="Contoh: XI RPL 1 / SMK Plus Pelita Nusantara"
+                    :placeholder="
+                      showSchoolDropdown
+                        ? 'Contoh: XI IPA 1 / Rohkris'
+                        : 'Contoh: XI RPL 1 / SMK Plus Pelita Nusantara'
+                    "
                     class="mt-1.5 block min-h-12 w-full rounded-2xl border border-navy-200 bg-white px-4 py-2.5 text-sm text-navy-950 focus:border-navy-950 focus:ring-4 focus:ring-gold-200 focus:outline-none"
                     @input="onRepOrgInput"
                   >
@@ -951,7 +1272,13 @@ function reloadPage() {
                 </p>
               </div>
               <span
-                v-if="remainingQuota !== null"
+                v-if="selectedSchoolRemaining !== null"
+                class="inline-flex shrink-0 items-center rounded-full border border-navy-200 bg-ivory-50 px-3 py-1 text-xs font-semibold text-navy-800 tabular-nums"
+              >
+                Sisa kuota {{ selectedSchool?.name }}: {{ selectedSchoolRemaining }} kursi
+              </span>
+              <span
+                v-else-if="remainingQuota !== null"
                 class="inline-flex shrink-0 items-center rounded-full border border-navy-200 bg-ivory-50 px-3 py-1 text-xs font-semibold text-navy-800 tabular-nums"
               >
                 Sisa kuota: {{ remainingQuota }} kursi

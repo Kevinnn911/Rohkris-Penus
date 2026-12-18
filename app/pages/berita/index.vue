@@ -88,14 +88,14 @@ const lainnya = computed(() => berita.value.slice(1));
           <div class="mt-10 animate-fade-up">
             <article class="card-interactive group relative grid gap-2 rounded-panel border border-navy-200/80 bg-white p-2.5 lg:grid-cols-12 lg:gap-4">
               <div class="relative aspect-[16/10] overflow-hidden rounded-panel-inner bg-navy-100 lg:col-span-7 lg:aspect-auto lg:min-h-[26rem]">
-                <img
+                <SiteCoverImage
                   v-if="utama.cover_image_url"
                   :src="utama.cover_image_url"
                   :alt="`Sampul berita ${utama.title}`"
-                  loading="lazy"
-                  decoding="async"
-                  class="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] lg:absolute lg:inset-0"
-                >
+                  :layout="utama.cover_image_layout"
+                  hover-scale
+                  class="lg:absolute lg:inset-0"
+                />
                 <div
                   v-else
                   class="flex size-full flex-col items-center justify-center gap-3 bg-mist lg:absolute lg:inset-0"
@@ -167,14 +167,13 @@ const lainnya = computed(() => berita.value.slice(1));
             >
               <article class="card-interactive group relative flex w-full flex-col rounded-card border border-navy-200/80 bg-white p-2.5">
                 <div class="relative aspect-[4/3] overflow-hidden rounded-inner bg-navy-100">
-                  <img
+                  <SiteCoverImage
                     v-if="post.cover_image_url"
                     :src="post.cover_image_url"
                     :alt="`Sampul berita ${post.title}`"
-                    loading="lazy"
-                    decoding="async"
-                    class="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
-                  >
+                    :layout="post.cover_image_layout"
+                    hover-scale
+                  />
                   <div v-else class="flex size-full flex-col items-center justify-center gap-3 bg-mist">
                     <UiIcon
                       name="newspaper"

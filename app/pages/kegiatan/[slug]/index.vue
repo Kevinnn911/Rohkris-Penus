@@ -156,13 +156,14 @@ useHead(() => {
       <!-- Poster lebar -->
       <div class="relative z-10 -mt-16 rounded-panel bg-white p-2.5 shadow-float sm:-mt-24">
         <div class="relative aspect-[16/9] overflow-hidden rounded-panel-inner bg-navy-100">
-          <img
+          <SiteCoverImage
             v-if="event.cover_image_url"
             :src="event.cover_image_url"
             :alt="`Poster kegiatan ${event.title}`"
-            decoding="async"
-            class="absolute inset-0 size-full object-cover"
-          >
+            :layout="event.cover_image_layout"
+            loading="eager"
+            class="absolute inset-0"
+          />
           <div v-else class="flex h-full flex-col items-center justify-center gap-4 bg-mist text-navy-950">
             <UiIcon :name="kategoriIcon" class="size-16 sm:size-20" :stroke-width="1.2" />
             <p class="text-sm text-navy-600">Poster kegiatan belum tersedia</p>

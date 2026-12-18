@@ -2,6 +2,13 @@
 
 import { createError, defineEventHandler, getRouterParam } from "h3";
 
+import {
+  isSchoolQuotaEnforced,
+  parseSchoolQuotasConfig,
+  readSchoolFromAnswers,
+  resolveRegistrationType,
+  type SchoolResponseSummary,
+} from "#shared/utils/forms/school-quota";
 import { summarize } from "#shared/utils/forms/summary";
 import { requireAdminForApi } from "~~/server/utils/auth/guard";
 import { getEventById } from "~~/server/utils/data/admin";
@@ -33,6 +40,7 @@ export default defineEventHandler(async (event) => {
       responses: [],
       versions: {},
       summaries: [],
+      schoolSummaries: [],
       total: 0,
       totalPeserta: 0,
     };
@@ -67,6 +75,61 @@ export default defineEventHandler(async (event) => {
     filesByResponseId.set(f.response_id, list);
   }
 
+  const registrationType = resolveRegistrationType(form.registration_type, form.collective_enabled);
+  const schoolQuotaEnabled = Boolean(form.school_quota_enabled);
+  const schoolQuotaEnforced = isSchoolQuotaEnforced(registrationType, schoolQuotaEnabled);
+  const configuredSchools = parseSchoolQuotasConfig(form.school_quotas_config);
+
+  const usedBySchoolId = new Map<string, { used: number; submissions: number; fallbackName: string }>();
+  for (const { row, answers } of parsedResponses) {
+    const sch = readSchoolFromAnswers(answers);
+    const sid = row.school_id ?? sch?.id ?? null;
+    if (!sid) continue;
+    const count = Math.max(1, Number(row.participant_count ?? 1));
+    const prev = usedBySchoolId.get(sid);
+    if (prev) {
+      prev.used += count;
+      prev.submissions += 1;
+    } else {
+      usedBySchoolId.set(sid, {
+        used: count,
+        submissions: 1,
+        fallbackName: sch?.name ?? sid,
+      });
+    }
+  }
+
+  const schoolSummaries: SchoolResponseSummary[] = [];
+  const seenSchoolIds = new Set<string>();
+  if (schoolQuotaEnabled || usedBySchoolId.size > 0) {
+    for (const s of configuredSchools) {
+      const stats = usedBySchoolId.get(s.id);
+      const used = stats?.used ?? 0;
+      const quota = schoolQuotaEnforced ? s.quota : null;
+      schoolSummaries.push({
+        id: s.id,
+        name: s.name,
+        quota,
+        used,
+        remaining: quota !== null ? Math.max(0, quota - used) : null,
+        submissions: stats?.submissions ?? 0,
+      });
+      seenSchoolIds.add(s.id);
+    }
+    for (const [sid, stats] of usedBySchoolId.entries()) {
+      if (seenSchoolIds.has(sid)) continue;
+      schoolSummaries.push({
+        id: sid,
+        name: stats.fallbackName,
+        quota: null,
+        used: stats.used,
+        remaining: null,
+        submissions: stats.submissions,
+        removed: true,
+      });
+    }
+  }
+
   return {
     event: eventRow,
     hasForm: true,
@@ -74,7 +137,7 @@ export default defineEventHandler(async (event) => {
       id: form.id,
       quota: form.quota,
       responseCount: Number(form.response_count ?? 0),
-      collectiveEnabled: Boolean(form.collective_enabled),
+      collectiveEnabled: registrationType !== "individual",
     },
     definition,
     responses: parsedResponses.map(({ row, answers }) => ({
@@ -94,6 +157,7 @@ export default defineEventHandler(async (event) => {
       definition,
       parsedResponses.map((r) => r.answers),
     ),
+    schoolSummaries,
     total,
     totalPeserta,
   };

@@ -14,6 +14,7 @@ import { formatJam, formatTanggal } from "#shared/utils/date";
 import { readCollectiveFromAnswers, toWhatsappChatUrl } from "#shared/utils/forms/collective";
 import { answerToText, gridRows, type FileInfo } from "#shared/utils/forms/display";
 import { formatUkuran } from "#shared/utils/forms/file-ui";
+import { readSchoolFromAnswers } from "#shared/utils/forms/school-quota";
 
 type Berkas = {
   id: string;
@@ -69,6 +70,7 @@ const petaBerkas = computed<ReadonlyMap<string, FileInfo>>(
 );
 
 const statusEmail = computed(() => LABEL_EMAIL[props.response.emailStatus]);
+const selectedSchool = computed(() => readSchoolFromAnswers(props.response.answers));
 const collective = computed(() => readCollectiveFromAnswers(props.response.answers));
 const waUrl = computed(() =>
   collective.value ? toWhatsappChatUrl(collective.value.repPhone) : null,
@@ -158,6 +160,13 @@ function formatAnswerText(q: Question): string {
             <a :href="`mailto:${props.response.email}`" class="underline-offset-4 hover:underline">
               {{ props.response.email }}
             </a>
+          </dd>
+        </div>
+
+        <div v-if="selectedSchool" class="min-w-0">
+          <dt class="text-navy-500">Asal Sekolah</dt>
+          <dd class="font-semibold text-navy-950 [overflow-wrap:anywhere]">
+            {{ selectedSchool.name }}
           </dd>
         </div>
 

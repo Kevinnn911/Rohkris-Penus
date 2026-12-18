@@ -8,6 +8,7 @@ import { flattenZodFieldErrors, parseNewsBody } from "~~/server/utils/admin/cont
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
 import { requireAdminForApi } from "~~/server/utils/auth/guard";
 import { buildInsert, execute, newId, nowDb } from "~~/server/utils/db";
+import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
 import { parseJsonOrFormBody } from "~~/server/utils/http";
 
 export default defineEventHandler(async (event) => {
@@ -22,6 +23,7 @@ export default defineEventHandler(async (event) => {
 
   const id = newId();
   try {
+    await ensureExtendedFormTicketSchema();
     const { sql, params } = buildInsert("news_posts", {
       id,
       ...hasil.data,

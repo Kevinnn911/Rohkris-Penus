@@ -64,7 +64,8 @@ export default defineEventHandler(async (event) => {
   const queryParams = getQuery(event);
   const pemisah = queryParams.pemisah === "titikkoma" ? ";" : ",";
   const includeEmail = Boolean(form.collect_email) || rows.some((r) => Boolean(r.respondent_email));
-  const csv = buildCsv(definition, data, { delimiter: pemisah, includeEmail });
+  const includeSchool = Boolean(form.school_quota_enabled) || rows.some((r) => Boolean(r.school_id));
+  const csv = buildCsv(definition, data, { delimiter: pemisah, includeEmail, includeSchool });
   const nama = csvFileName(eventRow.slug, new Date());
 
   setResponseStatus(event, 200);

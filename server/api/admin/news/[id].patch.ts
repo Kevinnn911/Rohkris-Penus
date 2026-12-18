@@ -12,6 +12,7 @@ import {
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
 import { requireAdminForApi } from "~~/server/utils/auth/guard";
 import { buildUpdate, execute, nowDb, queryOne } from "~~/server/utils/db";
+import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
 import { parseJsonOrFormBody } from "~~/server/utils/http";
 import { hapusBerkasJikaTakTerpakai } from "~~/server/utils/uploads";
 
@@ -38,6 +39,7 @@ export default defineEventHandler(async (event) => {
   const berkasLama = existing.cover_image_url ?? null;
 
   try {
+    await ensureExtendedFormTicketSchema();
     const publishedAt = await resolvePublishedAt("news_posts", id, hasil.data.status, nowDb());
     const { sql, params } = buildUpdate(
       "news_posts",

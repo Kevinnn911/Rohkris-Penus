@@ -123,15 +123,19 @@ async function submitForm(fd: FormData): Promise<PublicFormSubmitResult> {
         }}</span>.
       </p>
 
-      <FormulirFormulirPublik
+      <FormulirPublik
         :form-id="formData.form!.id"
         :definition="formData.definition!"
         :token="formData.token!"
         :collect-email="formData.form!.collectEmail"
         :consent-text="formData.form!.consentText"
         :collective-enabled="formData.form!.collectiveEnabled"
+        :registration-type="formData.form!.registrationType"
         :collective-ticket-mode="formData.form!.collectiveTicketMode"
         :collective-max-participants="formData.form!.collectiveMaxParticipants"
+        :school-quota-enabled="formData.form!.schoolQuotaEnabled"
+        :school-quota-enforced="formData.form!.schoolQuotaEnforced"
+        :schools="formData.form!.schools"
         :remaining-quota="remainingQuota"
         :on-submit="submitForm"
         :back-href="kembali"

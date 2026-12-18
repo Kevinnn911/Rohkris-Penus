@@ -99,14 +99,21 @@ async function saveEdit(fd: FormData): Promise<PublicFormSubmitResult> {
     </div>
 
     <div v-else class="mx-auto max-w-4xl px-4 pt-10 pb-8 sm:px-6 sm:pt-12">
-      <FormulirFormulirPublik
+      <FormulirPublik
         :definition="editData.definition!"
         :token="editData.token!"
         :collect-email="editData.form.collectEmail"
         :consent-text="editData.form.consentText"
         :collective-enabled="editData.form.collectiveEnabled"
+        :registration-type="editData.form.registrationType"
+        :initial-submission-mode="editData.response!.submissionMode"
+        mode-locked
         :collective-ticket-mode="editData.form.collectiveTicketMode"
         :collective-max-participants="editData.form.collectiveMaxParticipants"
+        :school-quota-enabled="editData.form.schoolQuotaEnabled"
+        :school-quota-enforced="editData.form.schoolQuotaEnforced"
+        :schools="editData.form.schools"
+        :initial-school-id="editData.response!.schoolId"
         :initial-collective="editData.response!.collective"
         :on-submit="saveEdit"
         :initial-answers="editData.response!.answers"
