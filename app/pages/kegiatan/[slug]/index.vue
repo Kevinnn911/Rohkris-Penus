@@ -1,9 +1,10 @@
 <!-- File: app/pages/kegiatan/[slug]/index.vue -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 
 import type { EventWithForm, MediaItemRow } from "#shared/types/db";
 import type { UiIconName } from "#shared/types/ui";
+import { shouldCollapseParticipantRules } from "#shared/utils/participant-rules";
 import type { RegistrationCta, RegistrationLabel, RegistrationState } from "#shared/utils/status";
 import { toAbsoluteUrl } from "#shared/utils/url";
 
@@ -69,6 +70,17 @@ const label = computed(() => detail.value.registrationLabel);
 const cta = computed(() => detail.value.registrationCta);
 const waktu = computed(() => formatRentangKegiatan(event.value.start_at, event.value.end_at));
 const kategoriIcon = computed(() => getCategoryInfo(event.value.category).icon);
+const ketentuanTerbuka = ref(false);
+const isKetentuanPanjang = computed(() =>
+  shouldCollapseParticipantRules(event.value.participant_rules),
+);
+const isKetentuanRingkas = computed(
+  () => isKetentuanPanjang.value && !ketentuanTerbuka.value,
+);
+
+watch(slug, () => {
+  ketentuanTerbuka.value = false;
+});
 
 const infoRows = computed(() => {
   const rows: Array<{ label: string; value: string; icon: UiIconName }> = [
@@ -191,13 +203,47 @@ useHead(() => {
             >
               <UiIcon name="users" class="size-5" />
             </span>
-            <div class="min-w-0">
+            <div class="min-w-0 flex-1">
               <h2 id="judul-ketentuan" class="text-lg font-semibold text-navy-950">
                 Ketentuan peserta
               </h2>
-              <p class="mt-1.5 whitespace-pre-line break-words text-sm leading-relaxed text-navy-600">
-                {{ event.participant_rules }}
-              </p>
+              <div class="relative mt-1.5">
+                <p
+                  id="isi-ketentuan-peserta"
+                  :class="
+                    cn(
+                      'whitespace-pre-line break-words text-sm leading-relaxed text-navy-600',
+                      isKetentuanRingkas && 'max-h-[11rem] overflow-hidden',
+                    )
+                  "
+                >
+                  {{ event.participant_rules }}
+                </p>
+                <div
+                  v-if="isKetentuanRingkas"
+                  aria-hidden="true"
+                  class="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-white via-white/85 to-transparent"
+                />
+              </div>
+              <button
+                v-if="isKetentuanPanjang"
+                type="button"
+                :aria-expanded="ketentuanTerbuka"
+                aria-controls="isi-ketentuan-peserta"
+                class="mt-2.5 inline-flex min-h-9 cursor-pointer items-center gap-1.5 text-sm font-semibold text-navy-950 underline-offset-4 hover:underline"
+                @click="ketentuanTerbuka = !ketentuanTerbuka"
+              >
+                <span>{{ ketentuanTerbuka ? "Tampilkan lebih ringkas" : "Lihat selengkapnya" }}</span>
+                <UiIcon
+                  name="chevron-down"
+                  :class="
+                    cn(
+                      'size-4 text-navy-600 transition-transform duration-200 ease-out',
+                      ketentuanTerbuka && 'rotate-180',
+                    )
+                  "
+                />
+              </button>
             </div>
           </section>
 

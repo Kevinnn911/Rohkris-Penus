@@ -1200,3 +1200,23 @@
      - `npm run build`: sukses (`9.07 MB`, `2.38 MB gzip`, `exit code 0`).
 * **Impact:**
   - Tajuk halaman publik dan kartu kegiatan tampil jauh lebih minimalis, konsisten dengan tipografi tinta-di-atas-kertas Rohkris, serta sepenuhnya bebas dari elemen dekoratif bergaya *AI template*.
+
+
+## [DONE] Ringkasan Otomatis & Tombol "Lihat selengkapnya" pada Ketentuan Peserta
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Meringkas blok **Ketentuan peserta** pada halaman detail kegiatan secara otomatis apabila isinya panjang (> 6 baris atau > 420 karakter), lengkap dengan gradasi tepi bawah lembut dan tautan teks `Lihat selengkapnya` / `Tampilkan lebih ringkas`.
+* **Technical Implementation:**
+  1. **Utilitas Murni (`shared/utils/participant-rules.ts`):**
+     - Menambahkan fungsi `shouldCollapseParticipantRules(text)` dengan konstanta ambang batas `PARTICIPANT_RULES_MAX_LINES = 6` dan `PARTICIPANT_RULES_MAX_CHARS = 420` (mendukung normalisasi `\r\n` dan pengabaian spasi kosong).
+  2. **Halaman Detail Kegiatan (`app/pages/kegiatan/[slug]/index.vue`):**
+     - Menerapkan state reaktif `ketentuanTerbuka` (di-reset otomatis saat `slug` berubah) serta pemotongan tinggi bersih `max-h-[11rem] overflow-hidden` + gradasi putih bawah `bg-gradient-to-t from-white via-white/85 to-transparent` hanya ketika `isKetentuanPanjang && !ketentuanTerbuka`.
+     - Menyediakan tombol teks tinta polos aksesibel (`type="button"`, `aria-expanded`, `aria-controls="isi-ketentuan-peserta"`) dengan rotasi halus ikon `chevron-down`, tanpa gaya pill.
+  3. **Verifikasi Otomatis (`tests/unit/nuxt-ssr-shell.test.ts`):**
+     - Menambahkan 2 uji unit & kontrak halaman untuk `shouldCollapseParticipantRules` (termasuk skenario 35 baris) dan integrasi aksesibilitas pada detail kegiatan.
+     - `npm test`: **18/18 file, 226/226 unit test lulus**.
+     - `npm run lint`: `0` error, `0` warning.
+     - `npm run typecheck`: `0` error.
+     - `npm run build`: sukses (`9.07 MB`, `2.38 MB gzip`, `exit code 0`).
+* **Impact:**
+  - Ketentuan peserta yang mencapai puluhan baris (~35 baris) tidak lagi menjadi tembok teks di layar ponsel sebelum kotak **Informasi Kegiatan & tombol Daftar Sekarang**, sementara ketentuan singkat tetap tampil penuh tanpa tombol tambahan.

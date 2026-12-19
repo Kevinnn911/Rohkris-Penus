@@ -9,6 +9,7 @@ import { EVENT_CATEGORIES } from "#shared/types/db";
 import { resolveAdminRouteDecision } from "#shared/utils/admin-route-guard";
 import { buttonClasses } from "#shared/utils/button-classes";
 import { KATEGORI_INFO, TAG_TONE_CLASSES, getCategoryInfo } from "#shared/utils/kategori";
+import { shouldCollapseParticipantRules } from "#shared/utils/participant-rules";
 
 describe("resolveAdminRouteDecision pure route-guard helper", () => {
   describe("protected admin routes (isLoginPage = false/omitted)", () => {
@@ -470,5 +471,50 @@ describe("Minimal editorial headers and plain-text status indicators", () => {
     expect(eventCardSource).not.toContain("w-px");
     expect(jadwalSource).not.toContain("w-px");
     expect(adminGaleriSource).not.toContain("absolute right-3 top-3");
+  });
+});
+
+describe("Collapsible participant rules on event detail page", () => {
+  it("collapses only when rules exceed 6 lines or 420 characters", () => {
+    expect(shouldCollapseParticipantRules(null)).toBe(false);
+    expect(shouldCollapseParticipantRules("")).toBe(false);
+    expect(shouldCollapseParticipantRules("   \n  ")).toBe(false);
+    expect(shouldCollapseParticipantRules("1. Kelas X-XII\n2. Bawa Alkitab\n3. Pakaian sopan")).toBe(
+      false,
+    );
+    expect(
+      shouldCollapseParticipantRules(
+        Array.from({ length: 6 }, (_, idx) => `${idx + 1}. Ketentuan singkat`).join("\n"),
+      ),
+    ).toBe(false);
+
+    expect(
+      shouldCollapseParticipantRules(
+        Array.from({ length: 7 }, (_, idx) => `${idx + 1}. Ketentuan singkat`).join("\r\n"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldCollapseParticipantRules(
+        Array.from({ length: 35 }, (_, idx) => `${idx + 1}. Aturan peserta ke-${idx + 1}`).join(
+          "\n",
+        ),
+      ),
+    ).toBe(true);
+    expect(shouldCollapseParticipantRules("a".repeat(421))).toBe(true);
+  });
+
+  it("wires conditional Lihat selengkapnya toggle and accessible attributes on event detail page", () => {
+    const rootDir = path.resolve(process.cwd());
+    const eventDetailSource = readFileSync(
+      path.join(rootDir, "app/pages/kegiatan/[slug]/index.vue"),
+      "utf8",
+    );
+
+    expect(eventDetailSource).toContain("shouldCollapseParticipantRules");
+    expect(eventDetailSource).toContain('aria-controls="isi-ketentuan-peserta"');
+    expect(eventDetailSource).toContain(':aria-expanded="ketentuanTerbuka"');
+    expect(eventDetailSource).toContain("Lihat selengkapnya");
+    expect(eventDetailSource).toContain("Tampilkan lebih ringkas");
+    expect(eventDetailSource).toContain("ketentuanTerbuka.value = false");
   });
 });
