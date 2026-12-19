@@ -52,7 +52,6 @@ const lainnya = computed(() => berita.value.slice(1));
       eyebrow="Kabar Rohkris"
       title="Berita &amp; Recap"
       description="Cerita dan rangkuman dari kegiatan Rohkris yang telah terlaksana."
-      :breadcrumb="[{ href: '/', label: 'Beranda' }, { label: 'Berita' }]"
     />
 
     <div class="mx-auto max-w-7xl px-4 pb-8 pt-16 sm:px-8 sm:pt-20">

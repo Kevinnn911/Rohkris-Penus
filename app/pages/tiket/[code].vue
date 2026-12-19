@@ -62,12 +62,6 @@ const tickets = computed(() => ticketBundle.value.tickets);
       eyebrow="E-Tiket Resmi Terverifikasi"
       :title="event.title"
       description="Simpan gambar PNG beresolusi penuh atau tunjukkan halaman ini kepada panitia saat registrasi ulang di lokasi kegiatan."
-      :breadcrumb="[
-        { href: '/', label: 'Beranda' },
-        { href: '/kegiatan', label: 'Kegiatan' },
-        { href: `/kegiatan/${event.slug}`, label: event.title },
-        { label: 'E-Tiket' },
-      ]"
     />
 
     <div class="mx-auto max-w-4xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">

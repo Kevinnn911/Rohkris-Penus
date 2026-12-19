@@ -55,22 +55,21 @@ const kategoriIcon = computed(() => getCategoryInfo(props.event.category).icon);
     </div>
 
     <div class="flex flex-col px-4 pb-4 pt-4 sm:px-6 sm:pb-6 md:col-span-6 md:py-7 md:pl-3 md:pr-6 lg:col-span-5 lg:py-8 lg:pl-4 lg:pr-8">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <UiBadge :tone="statusPendaftaran.tone">
-          {{ statusPendaftaran.text }}
-        </UiBadge>
-        <span
-          v-if="props.event.is_featured"
-          aria-hidden="true"
-          class="h-3.5 w-px bg-navy-200"
-        />
-        <UiBadge v-if="props.event.is_featured" tone="gold" :dot="false">
-          <UiIcon name="star" class="size-3.5" />
-          Unggulan
-        </UiBadge>
-      </div>
+      <p
+        v-if="props.event.is_featured"
+        class="text-xs font-medium tracking-wide text-navy-500 uppercase"
+      >
+        Kegiatan Unggulan
+      </p>
 
-      <h3 class="mt-4 text-2xl font-bold leading-[1.15] tracking-heading text-navy-950 text-balance [overflow-wrap:anywhere] sm:text-3xl">
+      <h3
+        :class="
+          cn(
+            'text-2xl font-bold leading-[1.15] tracking-heading text-navy-950 text-balance [overflow-wrap:anywhere] sm:text-3xl',
+            props.event.is_featured && 'mt-2.5',
+          )
+        "
+      >
         <NuxtLink
           :to="`/kegiatan/${props.event.slug}`"
           class="after:absolute after:inset-0 after:rounded-panel"
@@ -101,18 +100,23 @@ const kategoriIcon = computed(() => getCategoryInfo(props.event.category).icon);
 
       <div aria-hidden="true" class="min-h-6 flex-1" />
 
-      <span class="inline-flex min-h-11 items-center gap-3 self-start rounded-full bg-navy-950 py-1.5 pl-5 pr-1.5 text-sm font-medium text-white transition-colors group-hover:bg-navy-800">
-        Lihat detail kegiatan
-        <span
-          aria-hidden="true"
-          class="grid size-8 place-items-center rounded-full bg-gold-300 text-navy-950"
-        >
-          <UiIcon
-            name="arrow-right"
-            class="size-4 transition-transform duration-200 ease-out group-hover:translate-x-0.5"
-          />
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <span class="inline-flex min-h-11 items-center gap-3 rounded-full bg-navy-950 py-1.5 pl-5 pr-1.5 text-sm font-medium text-white transition-colors group-hover:bg-navy-800">
+          Lihat detail kegiatan
+          <span
+            aria-hidden="true"
+            class="grid size-8 place-items-center rounded-full bg-gold-300 text-navy-950"
+          >
+            <UiIcon
+              name="arrow-right"
+              class="size-4 transition-transform duration-200 ease-out group-hover:translate-x-0.5"
+            />
+          </span>
         </span>
-      </span>
+        <UiBadge :tone="statusPendaftaran.tone" size="sm">
+          {{ statusPendaftaran.text }}
+        </UiBadge>
+      </div>
     </div>
   </article>
 

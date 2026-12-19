@@ -408,8 +408,8 @@ describe("Public registration form hides intro after submission", () => {
   });
 });
 
-describe("Editorial non-pill breadcrumb and status indicators", () => {
-  it("renders PageHeader breadcrumb and header metadata as clean typography without white pills", () => {
+describe("Minimal editorial headers and plain-text status indicators", () => {
+  it("omits breadcrumbs on public PageHeader and removes white pills from header metadata", () => {
     const rootDir = path.resolve(process.cwd());
     const headerSource = readFileSync(
       path.join(rootDir, "app/components/site/PageHeader.vue"),
@@ -426,6 +426,8 @@ describe("Editorial non-pill breadcrumb and status indicators", () => {
       /<SitePageHeader[\s\S]*?<\/SitePageHeader>/,
     );
 
+    expect(headerSource).not.toContain("Breadcrumb");
+    expect(headerSource).not.toContain("breadcrumb");
     expect(headerSource).not.toContain("bg-white");
     expect(headerSource).not.toContain("ring-1");
     expect(headerSource).not.toContain("rounded-full");
@@ -437,7 +439,7 @@ describe("Editorial non-pill breadcrumb and status indicators", () => {
     expect(beritaHeaderMatch?.[0]).not.toContain("bg-white");
   });
 
-  it("renders UiBadge as restrained editorial status text without pastel pill borders", () => {
+  it("renders UiBadge as plain ink typography without pills, status dots, star icons, or pipe dividers", () => {
     const rootDir = path.resolve(process.cwd());
     const badgeSource = readFileSync(path.join(rootDir, "app/components/ui/Badge.vue"), "utf8");
     const eventDetailSource = readFileSync(
@@ -448,6 +450,7 @@ describe("Editorial non-pill breadcrumb and status indicators", () => {
       path.join(rootDir, "app/components/site/EventCard.vue"),
       "utf8",
     );
+    const jadwalSource = readFileSync(path.join(rootDir, "app/pages/jadwal.vue"), "utf8");
     const adminGaleriSource = readFileSync(
       path.join(rootDir, "app/pages/admin/galeri/index.vue"),
       "utf8",
@@ -456,11 +459,16 @@ describe("Editorial non-pill breadcrumb and status indicators", () => {
     expect(badgeSource).not.toContain("bg-success-50");
     expect(badgeSource).not.toContain("bg-gold-100");
     expect(badgeSource).not.toContain("ring-1");
-    expect(badgeSource).not.toContain("px-3 py-1");
-    expect(badgeSource).toContain("dot?: boolean");
+    expect(badgeSource).not.toContain("rounded-full");
+    expect(badgeSource).not.toContain("size-1.5");
+    expect(badgeSource).not.toContain("text-success-700");
+    expect(badgeSource).not.toContain("text-gold-700");
 
-    expect(eventDetailSource).toContain('tone="gold" :dot="false"');
-    expect(eventCardSource).toContain('tone="gold" :dot="false"');
+    expect(eventDetailSource).not.toContain('name="star"');
+    expect(eventDetailSource).not.toContain("w-px");
+    expect(eventCardSource).not.toContain('name="star"');
+    expect(eventCardSource).not.toContain("w-px");
+    expect(jadwalSource).not.toContain("w-px");
     expect(adminGaleriSource).not.toContain("absolute right-3 top-3");
   });
 });

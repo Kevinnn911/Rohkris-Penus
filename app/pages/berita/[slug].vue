@@ -92,11 +92,6 @@ useHead(() => {
       eyebrow="Berita &amp; Recap"
       :title="post.title"
       :description="post.excerpt ?? undefined"
-      :breadcrumb="[
-        { href: '/', label: 'Beranda' },
-        { href: '/berita', label: 'Berita' },
-        { label: post.title },
-      ]"
     >
       <div class="flex flex-wrap items-center justify-center gap-2.5 text-sm">
         <span

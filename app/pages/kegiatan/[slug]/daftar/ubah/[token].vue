@@ -73,11 +73,6 @@ async function saveEdit(fd: FormData): Promise<PublicFormSubmitResult> {
     <SitePageHeader
       eyebrow="Ubah jawaban"
       :title="editData.event.title"
-      :breadcrumb="[
-        { href: '/', label: 'Beranda' },
-        { href: kembali, label: editData.event.title },
-        { label: 'Ubah jawaban' },
-      ]"
     />
 
     <div v-if="!isEditable" class="mx-auto max-w-2xl px-4 pt-12 pb-8 sm:px-6">

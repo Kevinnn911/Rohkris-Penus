@@ -79,7 +79,6 @@ const adaKonten = computed(() =>
       eyebrow="Tentang Kami"
       title="Rohani Kristen SMK PLUS PELITA NUSANTARA"
       :description="settings.site_tagline ?? 'Bertumbuh bersama dalam iman, kasih, dan pelayanan.'"
-      :breadcrumb="[{ href: '/', label: 'Beranda' }, { label: 'Tentang' }]"
     />
 
     <div class="mx-auto max-w-7xl space-y-20 px-4 pt-16 sm:space-y-24 sm:px-8 sm:pt-20">

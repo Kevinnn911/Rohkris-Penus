@@ -50,7 +50,6 @@ const media = computed(() => data.value?.media ?? []);
       eyebrow="Galeri"
       title="Dokumentasi Kegiatan"
       description="Kumpulan momen kegiatan Rohkris. Klik gambar untuk memperbesar."
-      :breadcrumb="[{ href: '/', label: 'Beranda' }, { label: 'Dokumentasi' }]"
     >
       <p
         v-if="!failed && media.length > 0"

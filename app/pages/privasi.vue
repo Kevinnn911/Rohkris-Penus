@@ -62,7 +62,6 @@ const settings = computed(() => data.value?.settings ?? {});
       eyebrow="Informasi"
       title="Kebijakan Privasi"
       description="Cara website Rohkris memperlakukan data dan dokumentasi, dijelaskan dengan singkat dan terbuka."
-      :breadcrumb="[{ href: '/', label: 'Beranda' }, { label: 'Kebijakan Privasi' }]"
     />
 
     <div class="mx-auto max-w-6xl px-4 pb-8 pt-16 sm:px-8 sm:pt-20">

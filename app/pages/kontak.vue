@@ -75,7 +75,6 @@ const adaKontak = computed(() =>
       eyebrow="Hubungi Kami"
       title="Kontak"
       description="Punya pertanyaan tentang kegiatan Rohkris? Hubungi pengurus melalui kanal berikut."
-      :breadcrumb="[{ href: '/', label: 'Beranda' }, { label: 'Kontak' }]"
     />
 
     <div class="mx-auto max-w-6xl space-y-20 px-4 pb-8 pt-16 sm:px-8 sm:pt-20">

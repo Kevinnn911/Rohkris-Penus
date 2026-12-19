@@ -1178,3 +1178,25 @@
 * **Impact:**
   - Layar pascapendaftaran menjadi jauh lebih fokus pada teks penutup, E-Tiket, undangan WhatsApp, dan tautan ubah jawaban tanpa terganggu teks pembuka formulir yang panjang.
   - Identitas visual situs publik maupun panel admin tampak jauh lebih bersih, dewasa, dan editorial tanpa kesan *AI slop* dari pil-pil mengambang dan badge pastel berlebih.
+
+
+## [DONE] Penghapusan Breadcrumb Publik & Penyederhanaan Total Indikator Status Non-Dekoratif
+
+* **Status:** Selesai (Production Ready)
+* **Feature:**
+  1. **Penghapusan Breadcrumb Publik (`Beranda / Kegiatan / ...`):** Menghilangkan elemen navigasi breadcrumb pada header seluruh halaman publik (`SitePageHeader`) agar area tajuk halaman jauh lebih bersih dan tidak berulang dengan navbar utama.
+  2. **Indikator Status Tipografi Tinta Polos:** Menghapus seluruh sisa pola generik (*status dot* hijau, ikon bintang kosong, pembatas pipa vertikal `|`, dan warna hijau/olive) pada `UiBadge`, tajuk detail kegiatan, kartu kegiatan, jadwal, serta tabel admin.
+* **Technical Implementation:**
+  1. **Penghapusan Breadcrumb (`app/components/site/PageHeader.vue` + 10 halaman publik):**
+     - Menghapus prop `breadcrumb` dan elemen `<nav aria-label="Breadcrumb">` dari `SitePageHeader`, serta menghapus atribut `:breadcrumb` dari `berita/index.vue`, `berita/[slug].vue`, `dokumentasi.vue`, `kontak.vue`, `privasi.vue`, `tentang.vue`, `kegiatan/[slug]/index.vue`, `kegiatan/[slug]/daftar/index.vue`, `kegiatan/[slug]/daftar/ubah/[token].vue`, dan `tiket/[code].vue`.
+  2. **Tipografi Status Polos (`app/components/ui/Badge.vue`, `app/pages/kegiatan/[slug]/index.vue`, `app/components/site/EventCard.vue`, `app/pages/jadwal.vue`, `app/pages/admin/kegiatan/index.vue`):**
+     - Menyederhanakan `UiBadge` menjadi teks tipografi polos berbasis hirarki tinta (`text-navy-950` untuk aktif/terbuka, `text-navy-500` untuk selesai/netral, `text-warning-700`/`text-danger-700` hanya untuk peringatan/pembatalan) tanpa titik status, tanpa pil, dan tanpa bingkai.
+     - Menggabungkan informasi `Kegiatan Unggulan` secara natural ke baris *eyebrow* pada detail kegiatan (`Natal - Kegiatan Unggulan`) dan di atas judul kartu horizontal, memindahkan status pendaftaran kartu horizontal sejajar tombol CTA di bagian bawah, serta menyederhanakan metadata jadwal menjadi baris teks `Kategori - Status`.
+  3. **Verifikasi Otomatis (`tests/unit/nuxt-ssr-shell.test.ts`):**
+     - Memperbarui pengujian regresi untuk memastikan nol breadcrumb pada `SitePageHeader`, nol status dot/pill pada `UiBadge`, dan nol ikon bintang maupun pembatas `w-px` pada status kegiatan.
+     - `npm test`: **18/18 file, 224/224 unit test lulus**.
+     - `npm run lint`: `0` error, `0` warning.
+     - `npm run typecheck`: `0` error.
+     - `npm run build`: sukses (`9.07 MB`, `2.38 MB gzip`, `exit code 0`).
+* **Impact:**
+  - Tajuk halaman publik dan kartu kegiatan tampil jauh lebih minimalis, konsisten dengan tipografi tinta-di-atas-kertas Rohkris, serta sepenuhnya bebas dari elemen dekoratif bergaya *AI template*.

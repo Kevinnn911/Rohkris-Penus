@@ -88,12 +88,6 @@ async function submitForm(fd: FormData): Promise<PublicFormSubmitResult> {
     <SitePageHeader
       eyebrow="Formulir pendaftaran"
       :title="formData.event.title"
-      :breadcrumb="[
-        { href: '/', label: 'Beranda' },
-        { href: '/kegiatan', label: 'Kegiatan' },
-        { href: kembali, label: formData.event.title },
-        { label: 'Daftar' },
-      ]"
     >
       <template v-if="formData.intro && !sudahTerkirim" #description>
         <span class="whitespace-pre-line">{{ formData.intro }}</span>
