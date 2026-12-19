@@ -141,11 +141,16 @@ useHead(() => {
       ]"
       class="[&_section>div]:pb-24 sm:[&_section>div]:pb-32"
     >
-      <div class="flex flex-wrap items-center justify-center gap-2">
-        <UiBadge :tone="label.tone">
+      <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5">
+        <UiBadge :tone="label.tone" size="sm">
           {{ label.text }}
         </UiBadge>
-        <UiBadge v-if="event.is_featured" tone="gold">
+        <span
+          v-if="event.is_featured"
+          aria-hidden="true"
+          class="h-3.5 w-px bg-navy-300/80"
+        />
+        <UiBadge v-if="event.is_featured" tone="gold" :dot="false" size="sm">
           <UiIcon name="star" class="size-3.5" />
           Unggulan
         </UiBadge>

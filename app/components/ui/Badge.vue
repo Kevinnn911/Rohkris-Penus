@@ -5,19 +5,37 @@ import type { BadgeTone } from "#shared/types/ui";
 const props = withDefaults(
   defineProps<{
     tone?: BadgeTone;
+    dot?: boolean;
+    size?: "xs" | "sm";
   }>(),
   {
     tone: "neutral",
+    dot: true,
+    size: "xs",
   },
 );
 
-const toneClasses: Record<BadgeTone, string> = {
-  success: "bg-success-50 text-success-700 ring-success-600/20",
-  warning: "bg-warning-50 text-warning-700 ring-warning-600/20",
-  danger: "bg-danger-50 text-danger-700 ring-danger-600/20",
-  info: "bg-info-50 text-info-700 ring-info-600/20",
-  neutral: "bg-navy-100 text-navy-800 ring-navy-600/10",
-  gold: "bg-gold-100 text-gold-700 ring-gold-500/30",
+const sizeClasses: Record<"xs" | "sm", string> = {
+  xs: "text-xs leading-5",
+  sm: "text-sm leading-6",
+};
+
+const toneTextClasses: Record<BadgeTone, string> = {
+  success: "text-success-700",
+  warning: "text-warning-700",
+  danger: "text-danger-700",
+  info: "text-info-700",
+  neutral: "text-navy-700",
+  gold: "text-gold-700",
+};
+
+const toneDotClasses: Record<BadgeTone, string> = {
+  success: "bg-success-600",
+  warning: "bg-warning-500",
+  danger: "bg-danger-600",
+  info: "bg-info-600",
+  neutral: "bg-navy-400",
+  gold: "bg-gold-500",
 };
 </script>
 
@@ -25,11 +43,17 @@ const toneClasses: Record<BadgeTone, string> = {
   <span
     :class="
       cn(
-        'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset',
-        toneClasses[props.tone],
+        'inline-flex items-center gap-1.5 font-semibold tracking-[0.01em]',
+        sizeClasses[props.size],
+        toneTextClasses[props.tone],
       )
     "
   >
+    <span
+      v-if="props.dot"
+      aria-hidden="true"
+      :class="cn('size-1.5 shrink-0 rounded-full', toneDotClasses[props.tone])"
+    />
     <slot />
   </span>
 </template>

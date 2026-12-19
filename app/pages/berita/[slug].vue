@@ -101,7 +101,7 @@ useHead(() => {
       <div class="flex flex-wrap items-center justify-center gap-2.5 text-sm">
         <span
           v-if="post.published_at"
-          class="inline-flex min-h-9 items-center gap-2 rounded-full bg-white px-4 font-medium text-navy-950 shadow-soft"
+          class="inline-flex items-center gap-2 font-medium text-navy-700"
         >
           <UiIcon name="calendar" class="size-4 text-navy-500" />
           <span class="sr-only">Diterbitkan </span>

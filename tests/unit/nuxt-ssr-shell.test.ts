@@ -386,3 +386,81 @@ describe("Adaptive EventCard & EventCardGrid layout for 1-2 events", () => {
     expect(homeSource).toContain('layout="horizontal"');
   });
 });
+
+describe("Public registration form hides intro after submission", () => {
+  it("emits submitted from FormulirPublik and hides form intro and closing date notice in daftar page", () => {
+    const rootDir = path.resolve(process.cwd());
+    const formCompSource = readFileSync(
+      path.join(rootDir, "app/components/formulir/FormulirPublik.vue"),
+      "utf8",
+    );
+    const daftarPageSource = readFileSync(
+      path.join(rootDir, "app/pages/kegiatan/[slug]/daftar/index.vue"),
+      "utf8",
+    );
+
+    expect(formCompSource).toContain("defineEmits<{ submitted: [] }>()");
+    expect(formCompSource).toContain('emit("submitted")');
+
+    expect(daftarPageSource).toContain('v-if="formData.intro && !sudahTerkirim"');
+    expect(daftarPageSource).toContain('v-if="formData.event.registration_close_at && !sudahTerkirim"');
+    expect(daftarPageSource).toContain('@submitted="sudahTerkirim = true"');
+  });
+});
+
+describe("Editorial non-pill breadcrumb and status indicators", () => {
+  it("renders PageHeader breadcrumb and header metadata as clean typography without white pills", () => {
+    const rootDir = path.resolve(process.cwd());
+    const headerSource = readFileSync(
+      path.join(rootDir, "app/components/site/PageHeader.vue"),
+      "utf8",
+    );
+    const dokSource = readFileSync(path.join(rootDir, "app/pages/dokumentasi.vue"), "utf8");
+    const beritaDetailSource = readFileSync(
+      path.join(rootDir, "app/pages/berita/[slug].vue"),
+      "utf8",
+    );
+
+    const dokHeaderMatch = dokSource.match(/<SitePageHeader[\s\S]*?<\/SitePageHeader>/);
+    const beritaHeaderMatch = beritaDetailSource.match(
+      /<SitePageHeader[\s\S]*?<\/SitePageHeader>/,
+    );
+
+    expect(headerSource).not.toContain("bg-white");
+    expect(headerSource).not.toContain("ring-1");
+    expect(headerSource).not.toContain("rounded-full");
+    expect(dokHeaderMatch?.[0]).toBeTruthy();
+    expect(dokHeaderMatch?.[0]).not.toContain("rounded-full");
+    expect(dokHeaderMatch?.[0]).not.toContain("bg-white");
+    expect(beritaHeaderMatch?.[0]).toBeTruthy();
+    expect(beritaHeaderMatch?.[0]).not.toContain("rounded-full");
+    expect(beritaHeaderMatch?.[0]).not.toContain("bg-white");
+  });
+
+  it("renders UiBadge as restrained editorial status text without pastel pill borders", () => {
+    const rootDir = path.resolve(process.cwd());
+    const badgeSource = readFileSync(path.join(rootDir, "app/components/ui/Badge.vue"), "utf8");
+    const eventDetailSource = readFileSync(
+      path.join(rootDir, "app/pages/kegiatan/[slug]/index.vue"),
+      "utf8",
+    );
+    const eventCardSource = readFileSync(
+      path.join(rootDir, "app/components/site/EventCard.vue"),
+      "utf8",
+    );
+    const adminGaleriSource = readFileSync(
+      path.join(rootDir, "app/pages/admin/galeri/index.vue"),
+      "utf8",
+    );
+
+    expect(badgeSource).not.toContain("bg-success-50");
+    expect(badgeSource).not.toContain("bg-gold-100");
+    expect(badgeSource).not.toContain("ring-1");
+    expect(badgeSource).not.toContain("px-3 py-1");
+    expect(badgeSource).toContain("dot?: boolean");
+
+    expect(eventDetailSource).toContain('tone="gold" :dot="false"');
+    expect(eventCardSource).toContain('tone="gold" :dot="false"');
+    expect(adminGaleriSource).not.toContain("absolute right-3 top-3");
+  });
+});

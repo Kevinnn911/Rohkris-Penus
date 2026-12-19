@@ -119,6 +119,8 @@ const props = withDefaults(
   },
 );
 
+const emit = defineEmits<{ submitted: [] }>();
+
 const effectiveRegistrationType = computed<FormRegistrationType>(
   () => props.registrationType ?? (props.collectiveEnabled ? "collective" : "individual"),
 );
@@ -665,6 +667,8 @@ async function kirim() {
       publicTicketUrl: null,
       whatsappInvite: props.previewWhatsappInvite,
     };
+    emit("submitted");
+    gulirKeAtas();
     return;
   }
 
@@ -693,6 +697,7 @@ async function kirim() {
       publicTicketUrl: hasil.publicTicketUrl,
       whatsappInvite: hasil.whatsappInvite,
     };
+    emit("submitted");
     gulirKeAtas();
   } catch (err) {
     const fetchErr = err as {

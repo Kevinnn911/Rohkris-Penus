@@ -1151,3 +1151,30 @@
      - `npm run typecheck`: `0` error.
 * **Impact:**
   - Menghilangkan ruang kosong besar di sisi kanan pada bagian **Kegiatan Unggulan**, **Kegiatan Mendatang**, maupun halaman daftar kegiatan ketika baru tersedia 1 atau 2 kegiatan aktif.
+
+
+## [DONE] Penyembunyian Teks Pembuka Pascakirim Formulir & Desain Editorial Non-Pill
+
+* **Status:** Selesai (Production Ready)
+* **Feature:**
+  1. **Sembunyikan Teks Pembuka Formulir Setelah Pengiriman:** Setelah pendaftar mengirimkan jawaban, teks pembuka (`intro`) dan catatan batas waktu pendaftaran pada halaman pendaftaran otomatis disembunyikan sehingga hanya teks penutup/konfirmasi pada layar selesai (`FormulirLayarSelesai`) yang tampil.
+  2. **Penghapusan Gaya Pill pada Breadcrumb, Status Badge, dan Metadata Header:** Mengganti pil putih mengambang dan pil pastel berbingkai (*generic pill styling*) dengan tipografi editorial yang bersih namun tetap mempertahankan seluruh informasi status, kategori, dan navigasi.
+* **Technical Implementation:**
+  1. **Alur Pascakirim Formulir (`app/components/formulir/FormulirPublik.vue`, `app/pages/kegiatan/[slug]/daftar/index.vue`):**
+     - Menambahkan event `defineEmits<{ submitted: [] }>()` pada `FormulirPublik` yang dipancarkan begitu status `selesai` aktif (baik mode kirim nyata maupun pratinjau).
+     - Menambahkan state `sudahTerkirim` (otomatis di-reset saat `slug` berubah) pada halaman pendaftaran untuk menyembunyikan slot `#description` (`formData.intro`) serta teks `Pendaftaran ditutup ...` begitu `@submitted` diterima.
+  2. **Breadcrumb & Header Metadata Editorial (`app/components/site/PageHeader.vue`, `app/pages/dokumentasi.vue`, `app/pages/berita/[slug].vue`):**
+     - Menghapus pembungkus pil putih (`bg-white`, `rounded-full`, `ring-1`) pada breadcrumb `PageHeader.vue`, menggantinya dengan navigasi tipografi inline berpemisah `/` serta menambah `pt-32 sm:pt-40` agar tidak terlalu mepet dengan navbar mengambang.
+     - Menghapus pembungkus pil putih pada jumlah momen di header `dokumentasi.vue` dan tanggal terbit di header `berita/[slug].vue`.
+  3. **Indikator Status Editorial Non-Pill (`app/components/ui/Badge.vue`, `app/pages/kegiatan/[slug]/index.vue`, `app/components/site/EventCard.vue`, `app/pages/jadwal.vue`, `app/pages/admin/kegiatan/index.vue`, `app/pages/admin/galeri/index.vue`):**
+     - Mengubah `UiBadge` dari pil pastel (`bg-*-50`, `bg-gold-100`, `ring-1`, `rounded-full px-3 py-1`) menjadi indikator tipografi semantik dengan titik status kecil (`size-1.5 rounded-full`), mendukung prop opsional `dot?: boolean` dan `size?: "xs" | "sm"`.
+     - Menonaktifkan titik ganda (`:dot="false"`) pada label `Unggulan` yang sudah memakai ikon bintang, menambahkan pemisah garis tipis vertikal (`w-px`) antar-indikator berdampingan di detail kegiatan, kartu horizontal, dan jadwal, serta memindahkan status galeri admin dari overlay foto ke baris metadata kartu agar kontras tetap tinggi.
+  4. **Verifikasi Otomatis (`tests/unit/nuxt-ssr-shell.test.ts`):**
+     - Menambahkan 3 pengujian regresi untuk penyembunyian intro pascakirim serta gaya editorial non-pill.
+     - `npm test`: **18/18 file, 224/224 unit test lulus**.
+     - `npm run lint`: `0` error, `0` warning.
+     - `npm run typecheck`: `0` error.
+     - `npm run build`: sukses (`9.08 MB`, `2.38 MB gzip`, `exit code 0`).
+* **Impact:**
+  - Layar pascapendaftaran menjadi jauh lebih fokus pada teks penutup, E-Tiket, undangan WhatsApp, dan tautan ubah jawaban tanpa terganggu teks pembuka formulir yang panjang.
+  - Identitas visual situs publik maupun panel admin tampak jauh lebih bersih, dewasa, dan editorial tanpa kesan *AI slop* dari pil-pil mengambang dan badge pastel berlebih.

@@ -55,11 +55,16 @@ const kategoriIcon = computed(() => getCategoryInfo(props.event.category).icon);
     </div>
 
     <div class="flex flex-col px-4 pb-4 pt-4 sm:px-6 sm:pb-6 md:col-span-6 md:py-7 md:pl-3 md:pr-6 lg:col-span-5 lg:py-8 lg:pl-4 lg:pr-8">
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <UiBadge :tone="statusPendaftaran.tone">
           {{ statusPendaftaran.text }}
         </UiBadge>
-        <UiBadge v-if="props.event.is_featured" tone="gold">
+        <span
+          v-if="props.event.is_featured"
+          aria-hidden="true"
+          class="h-3.5 w-px bg-navy-200"
+        />
+        <UiBadge v-if="props.event.is_featured" tone="gold" :dot="false">
           <UiIcon name="star" class="size-3.5" />
           Unggulan
         </UiBadge>

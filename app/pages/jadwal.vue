@@ -196,8 +196,9 @@ const idTerdekat = computed(() => denganTanggal.value[0]?.id);
                       </p>
                     </div>
 
-                    <div class="mt-3 flex flex-wrap items-center gap-2">
+                    <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
                       <UiBadge tone="gold">{{ event.category }}</UiBadge>
+                      <span aria-hidden="true" class="h-3 w-px bg-navy-200" />
                       <UiBadge :tone="getRegistrationLabel(getRegistrationState(event, nowDate)).tone">
                         {{ getRegistrationLabel(getRegistrationState(event, nowDate)).text }}
                       </UiBadge>
@@ -248,8 +249,9 @@ const idTerdekat = computed(() => denganTanggal.value[0]?.id);
                   <UiIcon name="calendar" class="size-5" />
                 </span>
                 <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <UiBadge tone="gold">{{ event.category }}</UiBadge>
+                    <span aria-hidden="true" class="h-3 w-px bg-navy-200" />
                     <UiBadge tone="neutral">Tanggal akan diumumkan</UiBadge>
                   </div>
                   <h3 class="mt-2.5 font-semibold tracking-heading text-navy-950 [overflow-wrap:anywhere]">

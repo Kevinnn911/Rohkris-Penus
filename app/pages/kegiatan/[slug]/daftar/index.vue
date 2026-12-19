@@ -1,6 +1,6 @@
 <!-- File: app/pages/kegiatan/[slug]/daftar/index.vue -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 
 import type { PublicFormResponse, PublicFormSubmitResult } from "#shared/types/formulir-publik";
 
@@ -46,6 +46,11 @@ useHead(() => ({
 
 const formData = computed(() => data.value!);
 const kembali = computed(() => `/kegiatan/${formData.value.event.slug}`);
+const sudahTerkirim = ref(false);
+
+watch(slug, () => {
+  sudahTerkirim.value = false;
+});
 const remainingQuota = computed<number | null>(() => {
   const f = formData.value.form;
   if (!f || f.quota === null || f.quota === undefined) return null;
@@ -90,7 +95,7 @@ async function submitForm(fd: FormData): Promise<PublicFormSubmitResult> {
         { label: 'Daftar' },
       ]"
     >
-      <template v-if="formData.intro" #description>
+      <template v-if="formData.intro && !sudahTerkirim" #description>
         <span class="whitespace-pre-line">{{ formData.intro }}</span>
       </template>
     </SitePageHeader>
@@ -114,7 +119,7 @@ async function submitForm(fd: FormData): Promise<PublicFormSubmitResult> {
 
     <div v-else class="mx-auto max-w-4xl px-4 pt-10 pb-8 sm:px-6 sm:pt-12">
       <p
-        v-if="formData.event.registration_close_at"
+        v-if="formData.event.registration_close_at && !sudahTerkirim"
         class="mx-auto mb-6 max-w-2xl text-sm text-navy-600"
       >
         Pendaftaran ditutup
@@ -139,6 +144,7 @@ async function submitForm(fd: FormData): Promise<PublicFormSubmitResult> {
         :remaining-quota="remainingQuota"
         :on-submit="submitForm"
         :back-href="kembali"
+        @submitted="sudahTerkirim = true"
       />
     </div>
   </div>

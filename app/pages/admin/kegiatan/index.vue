@@ -89,7 +89,7 @@ const events = computed(() => data.value?.events ?? []);
                 <NuxtLink :to="`/admin/kegiatan/${event.id}`" :class="kelasTabel.tautanJudul">
                   {{ event.title }}
                 </NuxtLink>
-                <UiBadge v-if="event.is_featured" tone="gold">
+                <UiBadge v-if="event.is_featured" tone="gold" :dot="false">
                   <UiIcon name="star" class="size-3.5" />
                   Unggulan
                 </UiBadge>

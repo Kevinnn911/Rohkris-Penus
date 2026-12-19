@@ -80,11 +80,6 @@ const media = computed(() => data.value?.media ?? []);
             loading="lazy"
             class="h-full w-full object-cover"
           >
-          <span class="absolute right-3 top-3">
-            <UiBadge :tone="STATUS_TONE[item.status] ?? 'neutral'" class="shadow-sm">
-              {{ STATUS_LABEL[item.status] ?? item.status }}
-            </UiBadge>
-          </span>
         </div>
         <div class="flex flex-1 flex-col px-3 pb-2 pt-4">
           <h2 class="truncate text-base font-semibold tracking-heading text-navy-950">
@@ -95,11 +90,16 @@ const media = computed(() => data.value?.media ?? []);
               {{ item.title ?? item.alt_text }}
             </NuxtLink>
           </h2>
-          <p class="mt-1 text-sm text-navy-500">
-            Urutan tampil
-            {{ " " }}
-            <span class="font-semibold tabular-nums text-navy-700">{{ item.sort_order }}</span>
-          </p>
+          <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-sm text-navy-500">
+            <p>
+              Urutan tampil
+              {{ " " }}
+              <span class="font-semibold tabular-nums text-navy-700">{{ item.sort_order }}</span>
+            </p>
+            <UiBadge :tone="STATUS_TONE[item.status] ?? 'neutral'">
+              {{ STATUS_LABEL[item.status] ?? item.status }}
+            </UiBadge>
+          </div>
           <div class="mt-auto pt-4">
             <div class="border-t border-navy-100 pt-3.5">
               <AdminAksiMedia

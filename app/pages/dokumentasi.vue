@@ -54,7 +54,7 @@ const media = computed(() => data.value?.media ?? []);
     >
       <p
         v-if="!failed && media.length > 0"
-        class="inline-flex min-h-9 items-center gap-2 rounded-full bg-white px-4 text-sm font-medium text-navy-950 shadow-soft"
+        class="inline-flex items-center gap-2 text-sm font-medium text-navy-700"
       >
         <UiIcon name="image" class="size-4 text-navy-500" />
         {{ media.length }} momen terdokumentasi
