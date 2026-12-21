@@ -45,10 +45,10 @@ async function handleSubmit() {
       form.role = "admin";
       emit("saved", res);
     }
-  } catch {
+  } catch (err) {
     result.value = {
       ok: false,
-      message: "Admin gagal ditambahkan. Silakan coba lagi.",
+      message: parseAdminFetchError(err, "Admin gagal ditambahkan. Silakan coba lagi.").message,
     };
   } finally {
     pending.value = false;

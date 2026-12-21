@@ -3,6 +3,7 @@
 import { computed } from "vue";
 
 import type { EventRow, NewsPostRow } from "#shared/types/db";
+import { buildNewsArticleJsonLd, serializeJsonLd } from "#shared/utils/structured-data";
 import { toAbsoluteUrl } from "#shared/utils/url";
 
 definePageMeta({
@@ -53,6 +54,10 @@ if (error.value || !data.value) {
 const detail = computed(() => data.value!);
 const post = computed(() => detail.value.post);
 const eventTerkait = computed(() => detail.value.relatedEvent);
+const beritaTerkait = computed(() => detail.value.relatedPosts ?? []);
+const canonicalBeritaUrl = computed(
+  () => `${siteUrl}/berita/${encodeURIComponent(post.value.slug)}`,
+);
 
 useHead(() => {
   const item = post.value;
@@ -78,10 +83,24 @@ useHead(() => {
       : []),
   ];
 
+  const jsonLd = buildNewsArticleJsonLd({
+    post: item,
+    siteUrl,
+    description: desc,
+    imageUrl: absoluteCover,
+  });
+
   return {
     title: item.title,
     meta: metaTags,
     link: [{ key: "canonical", rel: "canonical", href: canonicalUrl }],
+    script: [
+      {
+        key: "article-json-ld",
+        type: "application/ld+json",
+        innerHTML: serializeJsonLd(jsonLd),
+      },
+    ],
   };
 });
 </script>
@@ -172,7 +191,17 @@ useHead(() => {
         </div>
       </aside>
 
-      <div class="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-navy-200/80 pt-8">
+      <div class="mt-8 rounded-card border border-navy-200/80 bg-white p-5 sm:p-6">
+        <SiteEventCalendarShare
+          :title="post.title"
+          :slug="post.slug"
+          :description="detail.plainDescription"
+          :share-url="canonicalBeritaUrl"
+          heading="Bagikan berita ini"
+        />
+      </div>
+
+      <div class="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-navy-200/80 pt-8">
         <NuxtLink
           to="/berita"
           class="pressable group inline-flex min-h-11 items-center gap-2 rounded-full bg-white pl-1.5 pr-5 text-sm font-medium text-navy-950 ring-1 ring-inset ring-navy-200 hover:bg-navy-50 hover:ring-navy-300"
@@ -200,5 +229,61 @@ useHead(() => {
         </NuxtLink>
       </div>
     </div>
+
+    <section
+      v-if="beritaTerkait.length > 0"
+      aria-labelledby="judul-berita-lainnya"
+      class="mx-auto max-w-6xl px-4 pb-8 pt-16 sm:px-8 sm:pt-20"
+    >
+      <SiteSectionHeading
+        id="judul-berita-lainnya"
+        title="Berita Lainnya"
+        description="Cerita dan rekap lain dari kegiatan Rohkris"
+      >
+        <template #action>
+          <SiteArrowLink href="/berita">Semua berita</SiteArrowLink>
+        </template>
+      </SiteSectionHeading>
+      <ul class="mt-9 grid gap-5 md:grid-cols-3">
+        <li
+          v-for="item in beritaTerkait"
+          :key="item.id"
+          class="card-interactive group relative flex flex-col rounded-card border border-navy-200/80 bg-white p-2.5"
+        >
+          <div
+            v-if="item.cover_image_url"
+            class="relative aspect-[16/10] overflow-hidden rounded-inner bg-navy-100"
+          >
+            <SiteCoverImage
+              :src="item.cover_image_url"
+              alt=""
+              :layout="item.cover_image_layout"
+              hover-scale
+              class="absolute inset-0"
+            />
+          </div>
+          <div class="flex flex-1 flex-col px-3 pb-3 pt-4">
+            <p class="text-xs text-navy-500">
+              {{ formatTanggalSingkat(item.published_at) ?? "Tanggal belum diatur" }}
+            </p>
+            <h3 class="mt-2 text-lg font-semibold leading-snug tracking-heading text-navy-950 [overflow-wrap:anywhere]">
+              <NuxtLink :to="`/berita/${item.slug}`" class="after:absolute after:inset-0">
+                {{ item.title }}
+              </NuxtLink>
+            </h3>
+            <p v-if="item.excerpt" class="mt-2 line-clamp-3 text-sm leading-relaxed text-navy-600">
+              {{ item.excerpt }}
+            </p>
+            <span class="mt-auto inline-flex items-center gap-1.5 pt-5 text-sm font-medium text-navy-950">
+              Baca selengkapnya
+              <UiIcon
+                name="arrow-right"
+                class="size-4 transition-[translate] duration-200 ease-out group-hover:translate-x-1"
+              />
+            </span>
+          </div>
+        </li>
+      </ul>
+    </section>
   </article>
 </template>

@@ -6,6 +6,7 @@ import type { EventWithForm, MediaItemRow } from "#shared/types/db";
 import type { UiIconName } from "#shared/types/ui";
 import { shouldCollapseParticipantRules } from "#shared/utils/participant-rules";
 import type { RegistrationCta, RegistrationLabel, RegistrationState } from "#shared/utils/status";
+import { buildEventJsonLd, serializeJsonLd } from "#shared/utils/structured-data";
 import { toAbsoluteUrl } from "#shared/utils/url";
 
 type PublicEventDetailResponse = {
@@ -132,10 +133,24 @@ useHead(() => {
       : []),
   ];
 
+  const jsonLd = buildEventJsonLd({
+    event: ev,
+    siteUrl,
+    description: desc,
+    imageUrl: absoluteCover,
+  });
+
   return {
     title: ev.title,
     meta: metaTags,
     link: [{ key: "canonical", rel: "canonical", href: canonicalUrl }],
+    script: [
+      {
+        key: "event-json-ld",
+        type: "application/ld+json",
+        innerHTML: serializeJsonLd(jsonLd),
+      },
+    ],
   };
 });
 </script>

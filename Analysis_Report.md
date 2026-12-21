@@ -1252,3 +1252,20 @@
   - Pengujian regresi diperbarui pada `tests/unit/operational-enhancements.test.ts`.
 * **Impact:**
   - Tampilan web publik maupun panel admin jauh lebih bersih tanpa bilah scroll bawaan Windows, dan seluruh tabel admin terlihat proporsional, sejajar, serta bebas dari tombol aksi yang terpotong.
+
+
+## [DONE] Undo Penukaran Kupon, Reset Sandi Pengurus, Duplikat Kegiatan (+ Formulir), Filter Tabel Admin, & SEO JSON-LD
+
+* **Status:** Selesai (Production Ready)
+* **Feature:**
+  1. **Undo / Kurangi Penukaran Kupon (`-1`):** Menambahkan transaksi atomik `revokeBenefit` (`DELETE /api/admin/tickets/:ticketId/benefits/:benefitKey/claim`, khusus `Admin`/`Super Admin`) beserta tombol konfirmasi 2 tahap pada modal tiket di `ManajemenTiket.vue`.
+  2. **Reset Kata Sandi Pengurus & Pemilih 3 Peran:** Menambahkan `PATCH /api/admin/admins/:id/password` (khusus `Super Admin`, memutus semua sesi lama target) serta modal reset sandi & pemilih 3 peran lengkap (`Editor`/`Admin`/`Super Admin`) pada `AksiAdmin.vue`.
+  3. **Duplikat Kegiatan (+ Formulir Internalnya):** Menambahkan `POST /api/admin/events/:id/duplicate` yang menggandakan detail kegiatan sebagai `draft` baru berslug unik beserta definisi & pengaturan formulir internalnya (tanpa menyalin respons/tiket) melalui tombol 1 klik di `AksiEvent.vue`.
+  4. **Pencarian & Filter Status/Tipe Panel Admin:** Menambahkan bilah pencarian cepat dan filter status (serta filter tipe media pada Galeri) di halaman daftar `admin/kegiatan`, `admin/berita`, dan `admin/galeri`.
+  5. **SEO Rich Schema JSON-LD (`Event` & `NewsArticle`) + Berita Terkait & Bagikan:** Menambahkan pembantu murni `shared/utils/structured-data.ts` dengan proteksi escaping `<`, menyuntikkan schema `Event` di `kegiatan/[slug]/index.vue` dan `NewsArticle` di `berita/[slug].vue`, serta menampilkan tombol **Bagikan** dan seksi **Berita Lainnya**.
+* **Technical Implementation:**
+  - Backend: `server/utils/tickets/data.ts` (`revokeBenefit`), `server/api/admin/tickets/[ticketId]/benefits/[benefitKey]/claim.delete.ts`, `server/api/admin/admins/[id]/password.patch.ts`, `server/api/admin/events/[id]/duplicate.post.ts`, `server/utils/data/public.ts` (`getRelatedNews`), `server/api/public/berita/[slug].get.ts`.
+  - Shared & UI: `shared/utils/structured-data.ts`, `app/components/admin/tiket/ManajemenTiket.vue`, `app/components/admin/AksiAdmin.vue`, `app/components/admin/AksiEvent.vue`, `app/pages/admin/kegiatan/index.vue`, `app/pages/admin/berita/index.vue`, `app/pages/admin/galeri/index.vue`, `app/pages/admin/kegiatan/[id]/index.vue`, `app/pages/admin/kegiatan/[id]/scan.vue`, `app/pages/kegiatan/[slug]/index.vue`, `app/pages/berita/[slug].vue`.
+  - Pengujian: `tests/unit/admin-and-seo-enhancements.test.ts` beserta verifikasi `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
+* **Impact:**
+  - Seluruh alur pengelolaan panitia (duplikat acara berulang, koreksi salah klik kupon/presensi, pencarian konten, manajemen peran & reset sandi pengurus) serta halaman publik (berita terkait, tombol bagikan, rich schema Google) kini lengkap dan teruji.

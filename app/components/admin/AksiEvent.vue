@@ -3,12 +3,18 @@
 import type { AdminActionResult } from "#shared/types/admin";
 import type { EventStatus } from "#shared/types/db";
 
-const props = defineProps<{
-  id: string;
-  status: EventStatus;
-  unggulan: boolean;
-  judul: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    id: string;
+    status: EventStatus;
+    unggulan: boolean;
+    judul: string;
+    canDelete?: boolean;
+  }>(),
+  {
+    canDelete: true,
+  },
+);
 
 const emit = defineEmits<{
   updated: [];
@@ -43,6 +49,14 @@ function ubahUnggulan(unggulan: boolean) {
     $fetch<AdminActionResult>(`/api/admin/events/${encodeURIComponent(props.id)}/featured`, {
       method: "PATCH",
       body: { is_featured: unggulan },
+    }),
+  );
+}
+
+function duplikatEvent() {
+  return jalankan(() =>
+    $fetch<AdminActionResult>(`/api/admin/events/${encodeURIComponent(props.id)}/duplicate`, {
+      method: "POST",
     }),
   );
 }
@@ -84,6 +98,13 @@ function hapusEvent() {
     </NuxtLink>
 
     <AdminTombolAksi
+      label="Duplikat sebagai draft"
+      ikon-saja
+      ikon="copy"
+      :on-aksi="duplikatEvent"
+    />
+
+    <AdminTombolAksi
       :label="props.unggulan ? 'Lepas unggulan' : 'Jadikan unggulan'"
       :variant="props.unggulan ? 'gold' : 'secondary'"
       ikon-saja
@@ -110,6 +131,7 @@ function hapusEvent() {
     />
 
     <AdminTombolKonfirmasi
+      v-if="props.canDelete"
       label="Hapus"
       ikon-saja
       ikon="trash"

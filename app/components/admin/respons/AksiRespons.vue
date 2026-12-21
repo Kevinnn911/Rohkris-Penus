@@ -42,8 +42,11 @@ async function handleDeleteSingle(): Promise<AdminActionResult> {
       emit("deleted", nextNomor);
     }
     return res;
-  } catch {
-    return { ok: false, message: "Gagal menghapus respons. Silakan coba lagi." };
+  } catch (err) {
+    return {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal menghapus respons. Silakan coba lagi.").message,
+    };
   }
 }
 
@@ -57,8 +60,11 @@ async function handleDeleteAll(): Promise<AdminActionResult> {
       emit("deleted");
     }
     return res;
-  } catch {
-    return { ok: false, message: "Gagal menghapus semua respons. Silakan coba lagi." };
+  } catch (err) {
+    return {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal menghapus semua respons. Silakan coba lagi.").message,
+    };
   }
 }
 </script>

@@ -793,3 +793,66 @@ export async function revokeParticipantCheckin(
     };
   });
 }
+
+/**
+ * Mengembalikan / mengurangi jumlah penukaran kupon secara atomik (khusus Admin/Super Admin)
+ * bila panitia tidak sengaja menekan tombol penukaran kupon.
+ */
+export async function revokeBenefit(
+  ticketId: string,
+  benefitKey: string,
+  qty: number | "all" = 1,
+): Promise<{
+  ok: boolean;
+  message: string;
+  claimedQty?: number;
+  totalQty?: number;
+}> {
+  return transaction(async (tx) => {
+    const [benefit] = await tx.query<TicketBenefitRow>(
+      "SELECT * FROM ticket_benefits WHERE ticket_id = ? AND benefit_key = ? FOR UPDATE",
+      [ticketId, benefitKey.trim().toLowerCase()],
+    );
+    if (!benefit) {
+      return { ok: false, message: `Kupon "${benefitKey}" tidak ditemukan pada tiket ini.` };
+    }
+
+    const totalQty = Math.max(1, Number(benefit.total_qty ?? 1));
+    const rawClaimed = Number(benefit.claimed_qty ?? 0);
+    const currentClaimed =
+      benefit.status === "claimed" && !rawClaimed
+        ? totalQty
+        : Math.min(totalQty, Math.max(0, rawClaimed));
+
+    if (currentClaimed <= 0) {
+      return { ok: false, message: `Kupon "${benefit.benefit_name}" belum pernah ditukarkan.` };
+    }
+
+    const step = qty === "all" ? currentClaimed : Math.min(currentClaimed, Math.max(1, Math.floor(qty)));
+    const nextClaimed = Math.max(0, currentClaimed - step);
+    const nextStatus = nextClaimed >= totalQty ? "claimed" : "unclaimed";
+
+    const affected = await tx.execute(
+      `UPDATE ticket_benefits
+          SET claimed_qty = ?,
+              status = ?,
+              claimed_at = CASE WHEN ? = 0 THEN NULL ELSE claimed_at END,
+              claimed_by = CASE WHEN ? = 0 THEN NULL ELSE claimed_by END
+        WHERE id = ?`,
+      [nextClaimed, nextStatus, nextClaimed, nextClaimed, benefit.id],
+    );
+    if (affected === 0) {
+      return { ok: false, message: `Gagal memperbarui status kupon "${benefit.benefit_name}".` };
+    }
+
+    return {
+      ok: true,
+      claimedQty: nextClaimed,
+      totalQty,
+      message:
+        totalQty > 1
+          ? `Penukaran kupon "${benefit.benefit_name}" dikurangi -${step} (terpakai ${nextClaimed}/${totalQty}).`
+          : `Penukaran kupon "${benefit.benefit_name}" berhasil dibatalkan.`,
+    };
+  });
+}

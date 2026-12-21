@@ -62,10 +62,10 @@ async function handleSubmit() {
     if (res.ok) {
       emit("saved", res);
     }
-  } catch {
+  } catch (err) {
     result.value = {
       ok: false,
-      message: "Perubahan gagal disimpan. Silakan coba lagi.",
+      message: parseAdminFetchError(err, "Perubahan gagal disimpan. Silakan coba lagi.").message,
     };
   } finally {
     pending.value = false;

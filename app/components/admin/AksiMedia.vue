@@ -20,8 +20,11 @@ async function jalankan(fn: () => Promise<AdminActionResult>): Promise<AdminActi
       emit("updated");
     }
     return hasil;
-  } catch {
-    return { ok: false, message: "Terjadi gangguan. Silakan coba lagi." };
+  } catch (err) {
+    return {
+      ok: false,
+      message: parseAdminFetchError(err, "Terjadi gangguan. Silakan coba lagi.").message,
+    };
   }
 }
 

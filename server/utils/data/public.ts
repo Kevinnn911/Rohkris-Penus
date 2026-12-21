@@ -181,6 +181,15 @@ export async function getNewsBySlug(slug: string): Promise<NewsPostRow | null> {
   return satu<NewsPostRow>("SELECT * FROM news_posts WHERE slug = ? AND status = 'published'", [slug]);
 }
 
+export async function getRelatedNews(excludeId: string, limit = 3): Promise<NewsPostRow[]> {
+  return daftarSaja<NewsPostRow>(
+    `SELECT * FROM news_posts
+      WHERE status = 'published' AND id <> ?
+      ORDER BY published_at IS NULL, published_at DESC${limitClause(limit)}`,
+    [excludeId],
+  );
+}
+
 export async function getPublishedNewsSlugs(): Promise<
   Array<Pick<NewsPostRow, "slug" | "updated_at">>
 > {

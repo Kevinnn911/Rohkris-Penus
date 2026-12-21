@@ -12,7 +12,7 @@ import {
 
 type BenefitPatch = {
   claimedQty: number;
-  claimedAt: string;
+  claimedAt: string | null;
 };
 
 type CheckinStatePatch =
@@ -614,6 +614,61 @@ async function handleClaimBenefit(
     notif.value = {
       ok: false,
       message: parseAdminFetchError(err, "Gagal memproses penukaran kupon.").message,
+    };
+  } finally {
+    pending.value = false;
+  }
+}
+
+async function handleUndoBenefit(
+  ticketId: string,
+  benefitKey: string,
+  currentClaimed: number,
+  totalQty: number,
+  qty: number | "all" = 1,
+): Promise<void> {
+  pending.value = true;
+  confirmUndoKey.value = null;
+  try {
+    const res = await $fetch<{
+      ok: boolean;
+      message: string;
+      claimedQty?: number;
+      totalQty?: number;
+    }>(
+      `/api/admin/tickets/${encodeURIComponent(ticketId)}/benefits/${encodeURIComponent(benefitKey)}/claim`,
+      {
+        method: "DELETE",
+        body: { qty },
+      },
+    );
+    if (res.ok) {
+      const nextClaimed =
+        res.claimedQty ??
+        (qty === "all" ? 0 : Math.max(0, currentClaimed - qty));
+      const existing = localPatches.value[ticketId] ?? {};
+      localPatches.value = {
+        ...localPatches.value,
+        [ticketId]: {
+          ...existing,
+          claimedBenefits: {
+            ...(existing.claimedBenefits ?? {}),
+            [benefitKey]: {
+              claimedQty: nextClaimed,
+              claimedAt: nextClaimed > 0 ? new Date().toISOString() : null,
+            },
+          },
+        },
+      };
+      previewRev.value += 1;
+      notif.value = { ok: true, message: res.message };
+    } else {
+      notif.value = { ok: false, message: res.message };
+    }
+  } catch (err) {
+    notif.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal membatalkan penukaran kupon.").message,
     };
   } finally {
     pending.value = false;
@@ -1280,35 +1335,78 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
                   </UiButton>
                 </template>
 
-                <UiButton
+                <div
                   v-for="b in selectedTicket.benefits"
                   :key="b.id"
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  :disabled="getBenefitStats(b).done || pending"
-                  @click="
-                    handleClaimBenefit(
-                      selectedTicket.id,
-                      b.benefit_key,
-                      getBenefitStats(b).claimedQty,
-                      getBenefitStats(b).totalQty,
-                      1,
-                    )
-                  "
+                  class="inline-flex flex-wrap items-center gap-1.5"
                 >
-                  {{
-                    getBenefitStats(b).done
-                      ? `${b.benefit_name} (${
-                          getBenefitStats(b).totalQty > 1
-                            ? `${getBenefitStats(b).totalQty}/${getBenefitStats(b).totalQty}`
-                            : "Sudah Ditukar"
-                        })`
-                      : getBenefitStats(b).totalQty > 1
-                        ? `+1 Tukar ${b.benefit_name} (${getBenefitStats(b).claimedQty}/${getBenefitStats(b).totalQty})`
-                        : `Tukar ${b.benefit_name}`
-                  }}
-                </UiButton>
+                  <UiButton
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    :disabled="getBenefitStats(b).done || pending"
+                    @click="
+                      handleClaimBenefit(
+                        selectedTicket.id,
+                        b.benefit_key,
+                        getBenefitStats(b).claimedQty,
+                        getBenefitStats(b).totalQty,
+                        1,
+                      )
+                    "
+                  >
+                    {{
+                      getBenefitStats(b).done
+                        ? `${b.benefit_name} (${
+                            getBenefitStats(b).totalQty > 1
+                              ? `${getBenefitStats(b).totalQty}/${getBenefitStats(b).totalQty}`
+                              : "Sudah Ditukar"
+                          })`
+                        : getBenefitStats(b).totalQty > 1
+                          ? `+1 Tukar ${b.benefit_name} (${getBenefitStats(b).claimedQty}/${getBenefitStats(b).totalQty})`
+                          : `Tukar ${b.benefit_name}`
+                    }}
+                  </UiButton>
+
+                  <template v-if="canAdminManage && getBenefitStats(b).claimedQty > 0">
+                    <template v-if="confirmUndoKey === `benefit:${b.benefit_key}`">
+                      <button
+                        type="button"
+                        :disabled="pending"
+                        class="pressable rounded-full bg-danger-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-danger-700 disabled:opacity-50"
+                        @click="
+                          handleUndoBenefit(
+                            selectedTicket.id,
+                            b.benefit_key,
+                            getBenefitStats(b).claimedQty,
+                            getBenefitStats(b).totalQty,
+                            1,
+                          )
+                        "
+                      >
+                        Ya, -1
+                      </button>
+                      <button
+                        type="button"
+                        class="text-xs font-medium text-navy-600 underline underline-offset-2"
+                        @click="confirmUndoKey = null"
+                      >
+                        Batal
+                      </button>
+                    </template>
+                    <button
+                      v-else
+                      type="button"
+                      :disabled="pending"
+                      :title="`Batalkan 1 penukaran ${b.benefit_name}`"
+                      class="pressable inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-danger-700 ring-1 ring-inset ring-danger-600/25 hover:bg-danger-50 disabled:opacity-50"
+                      @click="confirmUndoKey = `benefit:${b.benefit_key}`"
+                    >
+                      <UiIcon name="undo" class="size-3.5" />
+                      -1
+                    </button>
+                  </template>
+                </div>
 
                 <a
                   v-if="getTicketWhatsappShareUrl(selectedTicket)"

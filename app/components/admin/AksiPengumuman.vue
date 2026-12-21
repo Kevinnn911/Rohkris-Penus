@@ -21,8 +21,11 @@ async function hapusPengumuman(): Promise<AdminActionResult> {
       emit("updated");
     }
     return hasil;
-  } catch {
-    return { ok: false, message: "Terjadi gangguan. Silakan coba lagi." };
+  } catch (err) {
+    return {
+      ok: false,
+      message: parseAdminFetchError(err, "Terjadi gangguan. Silakan coba lagi.").message,
+    };
   }
 }
 </script>

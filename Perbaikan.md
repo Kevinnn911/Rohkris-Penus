@@ -551,3 +551,22 @@
   1. Menyembunyikan tampilan bilah scroll secara global (`scrollbar-width: none`, `-ms-overflow-style: none`, dan `::-webkit-scrollbar { display: none; width: 0; height: 0; }`) pada `app/assets/css/main.css` untuk seluruh halaman publik maupun panel admin sambil tetap mempertahankan fungsi gulir penuh.
   2. Menyeragamkan tinggi tombol aksi tabel admin menjadi `36px` (`size-9` / `min-h-9`), menyusun seluruh tombol aksi dalam satu baris horizontal rapi (`flex-nowrap justify-end gap-1.5`) dengan perataan tengah vertikal (`align-middle`), menggabungkan tampilan tanggal & kategori secara ringkas pada kolom **Jadwal**, serta menghapus paksaan `min-w-[66rem]`/`min-w-[25rem]` pada tabel admin.
 * **Target Deadline:** Selesai (2026-12-21)
+
+
+## [P2] Perbaikan Thumbnail Video/Dokumen Galeri Admin, Pemilih 3 Peran Admin, Berita Terkait, & Konsistensi Galat/RBAC UI
+
+* **Priority:** P2 (MEDIUM)
+* **Location:** `app/pages/admin/galeri/index.vue`, `app/components/admin/AksiAdmin.vue`, `server/utils/data/public.ts`, `server/api/public/berita/[slug].get.ts`, `app/pages/berita/[slug].vue`, `app/components/admin/AksiBerita.vue`, `app/components/admin/AksiPengumuman.vue`, `app/components/admin/AksiMedia.vue`, `app/components/admin/AksiEvent.vue`, `app/components/admin/respons/AksiRespons.vue`, `app/components/admin/FormPengaturan.vue`, `app/components/admin/FormTambahAdmin.vue`, `app/pages/admin/kegiatan/[id]/index.vue`, `app/pages/admin/kegiatan/[id]/scan.vue`
+* **Severity:** Medium (UI Correctness, RBAC UX, & Error Handling)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Halaman `admin/galeri/index.vue` selalu merender `<img :src="item.media_url">` meskipun tipe media `video` atau `document`, menyebabkan ikon gambar pecah.
+  2. Komponen `AksiAdmin.vue` tidak menyediakan perpindahan peran antara `Editor` dan `Admin` walaupun backend `role.patch.ts` sudah mendukung ketiganya.
+  3. Endpoint `berita/[slug].get.ts` mengembalikan `relatedPosts: []` dan halaman detail berita belum menampilkan seksi berita terkait maupun tombol bagikan.
+  4. Beberapa aksi admin belum menggunakan `parseAdminFetchError`, tombol hapus kegiatan tetap tampil untuk `Editor`, dan halaman `scan.vue` tidak memiliki empty state bila formulir internal belum aktif.
+* **Solution:**
+  1. Memisahkan tampilan gambar vs kartu tautan ikon Video/Dokumen pada `admin/galeri/index.vue`.
+  2. Mengganti tombol ubah peran terbatas pada `AksiAdmin.vue` dengan pemilih 3 peran lengkap (`Editor`, `Admin`, `Super Admin`).
+  3. Menambahkan kueri `getRelatedNews` pada `server/utils/data/public.ts`, menghubungkannya di `berita/[slug].get.ts`, dan menampilkan tombol **Bagikan** serta kartu **Berita Lainnya** di `app/pages/berita/[slug].vue`.
+  4. Menerapkan `parseAdminFetchError` secara seragam di seluruh aksi/form admin, menyembunyikan tombol hapus kegiatan bagi peran `Editor`, serta menambahkan `<AdminKosongAdmin>` pada `scan.vue`.
+* **Target Deadline:** Selesai (2026-12-21)

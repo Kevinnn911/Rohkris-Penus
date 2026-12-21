@@ -4,6 +4,7 @@ import { computed } from "vue";
 
 import type { AdminActionResult, AdminEventDetailResponse } from "#shared/types/admin";
 import type { EventRow } from "#shared/types/db";
+import type { AdminAuthState } from "#shared/utils/admin-route-guard";
 
 definePageMeta({
   layout: "admin",
@@ -22,6 +23,11 @@ const emit = defineEmits<{
 const route = useRoute();
 const eventId = computed(() => String(route.params.id ?? ""));
 const headers = useRequestHeaders(["cookie"]);
+const authState = useState<AdminAuthState | null>("admin-auth-state", () => null);
+const canDeleteEvent = computed(() => {
+  const role = authState.value?.admin?.role;
+  return role === "super_admin" || role === "admin";
+});
 
 const { data: fallbackData, refresh: refreshFallback } = await useAsyncData<AdminEventDetailResponse | null>(
   () => `admin-event-detail-${eventId.value}`,
@@ -60,8 +66,11 @@ async function handleDelete(): Promise<AdminActionResult> {
       await navigateTo("/admin/kegiatan");
     }
     return res;
-  } catch {
-    return { ok: false, message: "Kegiatan gagal dihapus. Silakan coba lagi." };
+  } catch (err) {
+    return {
+      ok: false,
+      message: parseAdminFetchError(err, "Kegiatan gagal dihapus. Silakan coba lagi.").message,
+    };
   }
 }
 </script>
@@ -73,7 +82,7 @@ async function handleDelete(): Promise<AdminActionResult> {
       judul="Edit Kegiatan"
       deskripsi="Perubahan langsung tampil di website publik setelah disimpan."
     >
-      <template #aksi>
+      <template v-if="canDeleteEvent" #aksi>
         <AdminTombolKonfirmasi
           label="Hapus Kegiatan"
           ikon="trash"
