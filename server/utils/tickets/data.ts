@@ -691,3 +691,105 @@ export async function claimAll(
     };
   });
 }
+
+/**
+ * Membatalkan status check-in penuh tiket (termasuk seluruh anggota rombongan bila ada).
+ * Hanya dipanggil dari endpoint berizin Admin/Super Admin untuk koreksi salah scan/klik.
+ */
+export async function revokeCheckin(
+  ticketId: string,
+): Promise<{ ok: boolean; message: string }> {
+  return transaction(async (tx) => {
+    const [ticket] = await tx.query<EventTicketRow>(
+      "SELECT * FROM event_tickets WHERE id = ? FOR UPDATE",
+      [ticketId],
+    );
+    if (!ticket) {
+      return { ok: false, message: "Tiket tidak ditemukan." };
+    }
+
+    let revertedMembers = 0;
+    try {
+      revertedMembers = await tx.execute(
+        `UPDATE ticket_participants
+            SET checkin_status = 'unattended',
+                checkin_at = NULL,
+                checked_in_by = NULL
+          WHERE ticket_id = ? AND checkin_status = 'attended'`,
+        [ticketId],
+      );
+    } catch {
+      revertedMembers = 0;
+    }
+
+    const revertedTicket = await tx.execute(
+      `UPDATE event_tickets
+          SET checkin_status = 'unattended',
+              checkin_at = NULL,
+              checked_in_by = NULL
+        WHERE id = ? AND checkin_status = 'attended'`,
+      [ticketId],
+    );
+
+    if (revertedTicket === 0 && revertedMembers === 0) {
+      return { ok: false, message: "Tiket ini belum tercatat hadir." };
+    }
+
+    const count = Math.max(1, Number(ticket.participant_count ?? 1));
+    return {
+      ok: true,
+      message:
+        count > 1
+          ? `Presensi rombongan (${count} peserta) berhasil dibatalkan.`
+          : "Presensi peserta berhasil dibatalkan.",
+    };
+  });
+}
+
+/**
+ * Membatalkan kehadiran 1 anggota tertentu pada tiket rombongan.
+ * Status tiket induk ikut dikembalikan ke 'unattended' karena kehadiran rombongan tidak lagi lengkap.
+ */
+export async function revokeParticipantCheckin(
+  ticketId: string,
+  participantId: string,
+): Promise<{ ok: boolean; message: string }> {
+  return transaction(async (tx) => {
+    const [member] = await tx.query<TicketParticipantRow>(
+      "SELECT * FROM ticket_participants WHERE id = ? AND ticket_id = ? FOR UPDATE",
+      [participantId, ticketId],
+    );
+    if (!member) {
+      return { ok: false, message: "Data anggota peserta tidak ditemukan pada tiket ini." };
+    }
+    if (member.checkin_status !== "attended") {
+      return { ok: false, message: `${member.participant_name} belum tercatat hadir.` };
+    }
+
+    const affected = await tx.execute(
+      `UPDATE ticket_participants
+          SET checkin_status = 'unattended',
+              checkin_at = NULL,
+              checked_in_by = NULL
+        WHERE id = ? AND checkin_status = 'attended'`,
+      [participantId],
+    );
+    if (affected === 0) {
+      return { ok: false, message: `${member.participant_name} belum tercatat hadir.` };
+    }
+
+    await tx.execute(
+      `UPDATE event_tickets
+          SET checkin_status = 'unattended',
+              checkin_at = NULL,
+              checked_in_by = NULL
+        WHERE id = ? AND checkin_status = 'attended'`,
+      [ticketId],
+    );
+
+    return {
+      ok: true,
+      message: `Presensi ${member.participant_name} berhasil dibatalkan.`,
+    };
+  });
+}

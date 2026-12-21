@@ -88,6 +88,22 @@ export async function destroyAllSessionsFor(adminId: string): Promise<void> {
   await execute("DELETE FROM admin_sessions WHERE admin_id = ?", [adminId]);
 }
 
+/**
+ * Mencabut seluruh sesi admin pada perangkat lain, mempertahankan sesi aktif saat ini.
+ * Dipakai saat admin mengganti kata sandinya sendiri.
+ */
+export async function destroyOtherSessionsFor(event: H3Event, adminId: string): Promise<void> {
+  const token = getCookie(event, SESSION_COOKIE);
+  if (!token || token.length > 128) {
+    await execute("DELETE FROM admin_sessions WHERE admin_id = ?", [adminId]);
+    return;
+  }
+  await execute("DELETE FROM admin_sessions WHERE admin_id = ? AND token_hash <> ?", [
+    adminId,
+    hashToken(token),
+  ]);
+}
+
 // ---------------------------------------------------------------------
 // Pembatas percobaan login
 // ---------------------------------------------------------------------

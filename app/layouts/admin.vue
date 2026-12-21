@@ -51,6 +51,7 @@ const menu = computed<readonly AdminMenuItem[]>(() => {
   if (role === "super_admin") {
     items.push({ href: "/admin/akses", label: "Kelola Admin", exact: false, icon: "shield" });
   }
+  items.push({ href: "/admin/akun", label: "Akun & Sandi", exact: true, icon: "key" });
   return items;
 });
 

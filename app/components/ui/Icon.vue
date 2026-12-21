@@ -283,5 +283,19 @@ const restAttrs = computed(() => {
       <rect x="6" y="14" width="12" height="7" rx="1" />
     </template>
     <path v-else-if="props.name === 'expand'" d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+    <template v-else-if="props.name === 'share'">
+      <circle cx="18" cy="5" r="2.75" />
+      <circle cx="6" cy="12" r="2.75" />
+      <circle cx="18" cy="19" r="2.75" />
+      <path d="m8.5 10.6 7-4.2M8.5 13.4l7 4.2" />
+    </template>
+    <template v-else-if="props.name === 'undo'">
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </template>
+    <template v-else-if="props.name === 'key'">
+      <circle cx="7.5" cy="15.5" r="4.5" />
+      <path d="m10.8 12.2 8.7-8.7M16.5 6.5l2.5 2.5M14 9l2.2 2.2" />
+    </template>
   </svg>
 </template>

@@ -2,18 +2,26 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
-import type { TicketWithBenefits } from "#shared/types/db";
+import type { AdminRole, TicketWithBenefits } from "#shared/types/db";
 import { cn } from "#shared/utils/cn";
-import { toWhatsappChatUrl } from "#shared/utils/forms/collective";
+import {
+  buildTicketWhatsappMessage,
+  toWhatsappChatUrl,
+  toWhatsappMessageUrl,
+} from "#shared/utils/forms/collective";
 
 type BenefitPatch = {
   claimedQty: number;
   claimedAt: string;
 };
 
+type CheckinStatePatch =
+  | { status: "attended"; at: string }
+  | { status: "unattended" };
+
 type LocalTicketPatch = {
-  checkinAt?: string;
-  attendedParticipantIds?: Record<string, string>;
+  checkinState?: CheckinStatePatch;
+  memberStates?: Record<string, CheckinStatePatch>;
   claimedBenefits?: Record<string, BenefitPatch>;
 };
 
@@ -34,6 +42,7 @@ const props = withDefaults(
     eventLocation: string | null;
     bannerUrl?: string | null;
     ticketDesign?: string | null;
+    adminRole?: AdminRole | null;
     tickets: TicketWithBenefits[];
   }>(),
   {
@@ -42,6 +51,7 @@ const props = withDefaults(
     endAt: null,
     bannerUrl: null,
     ticketDesign: null,
+    adminRole: null,
   },
 );
 
@@ -61,10 +71,20 @@ const previewPngUrls = ref<{ imageUrl: string; downloadUrl: string } | null>(nul
 const previewRev = ref(0);
 const loadingQr = ref(false);
 const copiedCode = ref<string | null>(null);
+const copiedTicketLink = ref(false);
+const confirmUndoKey = ref<string | null>(null);
 const pending = ref(false);
 const notif = ref<{ ok: boolean; message: string } | null>(null);
 
+const canAdminManage = computed(
+  () => props.adminRole === "super_admin" || props.adminRole === "admin",
+);
+const csvPresensiBaseUrl = computed(
+  () => `/admin/kegiatan/${encodeURIComponent(props.eventId)}/tiket/csv`,
+);
+
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+let copiedLinkTimer: ReturnType<typeof setTimeout> | null = null;
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let modalRequestSeq = 0;
 let overflowAwal = "";
@@ -94,32 +114,66 @@ const tickets = computed<TicketWithBenefits[]>(() =>
     if (!patch) return t;
 
     const rawParticipants = t.participants ?? [];
-    const memberMap = patch.attendedParticipantIds ?? {};
+    const memberStates = patch.memberStates ?? {};
     const nextParticipants = rawParticipants.map((p) => {
-      if (patch.checkinAt) {
+      if (patch.checkinState?.status === "attended") {
         return {
           ...p,
           checkin_status: "attended" as const,
-          checkin_at: p.checkin_at ?? patch.checkinAt,
+          checkin_at: p.checkin_at ?? patch.checkinState.at,
         };
       }
-      const memberAt = memberMap[p.id];
-      if (memberAt) {
+      if (patch.checkinState?.status === "unattended") {
+        return {
+          ...p,
+          checkin_status: "unattended" as const,
+          checkin_at: null,
+          checked_in_by: null,
+        };
+      }
+      const memberPatch = memberStates[p.id];
+      if (memberPatch?.status === "attended") {
         return {
           ...p,
           checkin_status: "attended" as const,
-          checkin_at: p.checkin_at ?? memberAt,
+          checkin_at: p.checkin_at ?? memberPatch.at,
+        };
+      }
+      if (memberPatch?.status === "unattended") {
+        return {
+          ...p,
+          checkin_status: "unattended" as const,
+          checkin_at: null,
+          checked_in_by: null,
         };
       }
       return p;
     });
 
+    const hasMembers = nextParticipants.length > 0;
     const allMembersDone =
-      nextParticipants.length > 0 &&
-      nextParticipants.every((p) => p.checkin_status === "attended");
-    const nextCheckinStatus =
-      patch.checkinAt || allMembersDone ? ("attended" as const) : t.checkin_status;
-    const nextCheckinAt = patch.checkinAt ?? t.checkin_at;
+      hasMembers && nextParticipants.every((p) => p.checkin_status === "attended");
+    const anyMemberRevoked =
+      hasMembers && Object.values(memberStates).some((s) => s.status === "unattended");
+
+    let nextCheckinStatus = t.checkin_status;
+    let nextCheckinAt = t.checkin_at;
+    let nextCheckedInByName = t.checked_in_by_name;
+
+    if (patch.checkinState?.status === "attended") {
+      nextCheckinStatus = "attended";
+      nextCheckinAt = t.checkin_at ?? patch.checkinState.at;
+    } else if (patch.checkinState?.status === "unattended") {
+      nextCheckinStatus = "unattended";
+      nextCheckinAt = null;
+      nextCheckedInByName = null;
+    } else if (allMembersDone) {
+      nextCheckinStatus = "attended";
+    } else if (anyMemberRevoked) {
+      nextCheckinStatus = "unattended";
+      nextCheckinAt = null;
+      nextCheckedInByName = null;
+    }
 
     const claimedMap = patch.claimedBenefits;
     const nextBenefits = claimedMap
@@ -141,6 +195,7 @@ const tickets = computed<TicketWithBenefits[]>(() =>
       ...t,
       checkin_status: nextCheckinStatus,
       checkin_at: nextCheckinAt,
+      checked_in_by_name: nextCheckedInByName,
       participants: nextParticipants,
       benefits: nextBenefits,
     };
@@ -160,6 +215,8 @@ function onModalKeyDown(e: KeyboardEvent): void {
 }
 
 watch(selectedTicketId, (id) => {
+  confirmUndoKey.value = null;
+  copiedTicketLink.value = false;
   if (!import.meta.client) return;
   if (id) {
     overflowAwal = document.body.style.overflow;
@@ -175,6 +232,10 @@ onBeforeUnmount(() => {
   if (copiedTimer) {
     clearTimeout(copiedTimer);
     copiedTimer = null;
+  }
+  if (copiedLinkTimer) {
+    clearTimeout(copiedLinkTimer);
+    copiedLinkTimer = null;
   }
   if (searchDebounceTimer) {
     clearTimeout(searchDebounceTimer);
@@ -269,6 +330,42 @@ function getTicketWhatsappUrl(t: TicketWithBenefits): string | null {
   return null;
 }
 
+function getTicketWhatsappShareUrl(t: TicketWithBenefits): string | null {
+  const phone = t.representative_phone ?? t.attendee_phone;
+  const ticketUrl = t.public_ticket_url?.trim();
+  if (!phone || !ticketUrl) return null;
+  const participantCount = Math.max(
+    1,
+    Number(t.participant_count ?? ((t.participants ?? []).length || 1)),
+  );
+  const message = buildTicketWhatsappMessage({
+    attendeeName: t.representative_name?.trim() || t.attendee_name,
+    eventTitle: props.eventTitle,
+    ticketCode: t.ticket_code,
+    ticketUrl,
+    eventDate: props.eventDate,
+    eventLocation: props.eventLocation,
+    participantCount,
+  });
+  return toWhatsappMessageUrl(phone, message);
+}
+
+function salinLinkTiket(url: string): void {
+  if (!import.meta.client || !navigator.clipboard) return;
+  void navigator.clipboard.writeText(url).then(() => {
+    copiedTicketLink.value = true;
+    if (copiedLinkTimer) clearTimeout(copiedLinkTimer);
+    copiedLinkTimer = setTimeout(() => {
+      copiedTicketLink.value = false;
+    }, 2200);
+  });
+}
+
+function hasAnyCheckin(t: TicketWithBenefits): boolean {
+  if (t.checkin_status === "attended") return true;
+  return (t.participants ?? []).some((p) => p.checkin_status === "attended");
+}
+
 function getBenefitStats(b: TicketWithBenefits["benefits"][number]) {
   const totalQty = Math.max(1, Number(b.total_qty ?? 1));
   const claimedQty =
@@ -326,6 +423,7 @@ function salinKode(code: string): void {
 
 async function handleCheckin(ticketId: string): Promise<void> {
   pending.value = true;
+  confirmUndoKey.value = null;
   try {
     const res = await $fetch<{ ok: boolean; message: string; checkinAt?: string }>(
       `/api/admin/tickets/${encodeURIComponent(ticketId)}/checkin`,
@@ -337,7 +435,8 @@ async function handleCheckin(ticketId: string): Promise<void> {
         ...localPatches.value,
         [ticketId]: {
           ...localPatches.value[ticketId],
-          checkinAt: nowIso,
+          checkinState: { status: "attended", at: nowIso },
+          memberStates: undefined,
         },
       };
       previewRev.value += 1;
@@ -355,8 +454,41 @@ async function handleCheckin(ticketId: string): Promise<void> {
   }
 }
 
+async function handleUndoCheckin(ticketId: string): Promise<void> {
+  pending.value = true;
+  confirmUndoKey.value = null;
+  try {
+    const res = await $fetch<{ ok: boolean; message: string }>(
+      `/api/admin/tickets/${encodeURIComponent(ticketId)}/checkin`,
+      { method: "DELETE" },
+    );
+    if (res.ok) {
+      localPatches.value = {
+        ...localPatches.value,
+        [ticketId]: {
+          ...localPatches.value[ticketId],
+          checkinState: { status: "unattended" },
+          memberStates: undefined,
+        },
+      };
+      previewRev.value += 1;
+      notif.value = { ok: true, message: res.message };
+    } else {
+      notif.value = { ok: false, message: res.message };
+    }
+  } catch (err) {
+    notif.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal membatalkan presensi. Silakan coba lagi.").message,
+    };
+  } finally {
+    pending.value = false;
+  }
+}
+
 async function handleMemberCheckin(ticketId: string, participantId: string): Promise<void> {
   pending.value = true;
+  confirmUndoKey.value = null;
   try {
     const res = await $fetch<{ ok: boolean; message: string; allAttended?: boolean }>(
       `/api/admin/tickets/${encodeURIComponent(ticketId)}/members/${encodeURIComponent(participantId)}/checkin`,
@@ -369,10 +501,14 @@ async function handleMemberCheckin(ticketId: string, participantId: string): Pro
         ...localPatches.value,
         [ticketId]: {
           ...existing,
-          checkinAt: res.allAttended ? (existing.checkinAt ?? nowIso) : existing.checkinAt,
-          attendedParticipantIds: {
-            ...(existing.attendedParticipantIds ?? {}),
-            [participantId]: nowIso,
+          checkinState: res.allAttended
+            ? { status: "attended", at: nowIso }
+            : existing.checkinState?.status === "unattended"
+              ? undefined
+              : existing.checkinState,
+          memberStates: {
+            ...(existing.memberStates ?? {}),
+            [participantId]: { status: "attended", at: nowIso },
           },
         },
       };
@@ -385,6 +521,43 @@ async function handleMemberCheckin(ticketId: string, participantId: string): Pro
     notif.value = {
       ok: false,
       message: parseAdminFetchError(err, "Gagal mencatat presensi anggota.").message,
+    };
+  } finally {
+    pending.value = false;
+  }
+}
+
+async function handleUndoMemberCheckin(ticketId: string, participantId: string): Promise<void> {
+  pending.value = true;
+  confirmUndoKey.value = null;
+  try {
+    const res = await $fetch<{ ok: boolean; message: string }>(
+      `/api/admin/tickets/${encodeURIComponent(ticketId)}/members/${encodeURIComponent(participantId)}/checkin`,
+      { method: "DELETE" },
+    );
+    if (res.ok) {
+      const existing = localPatches.value[ticketId] ?? {};
+      localPatches.value = {
+        ...localPatches.value,
+        [ticketId]: {
+          ...existing,
+          checkinState:
+            existing.checkinState?.status === "attended" ? undefined : existing.checkinState,
+          memberStates: {
+            ...(existing.memberStates ?? {}),
+            [participantId]: { status: "unattended" },
+          },
+        },
+      };
+      previewRev.value += 1;
+      notif.value = { ok: true, message: res.message };
+    } else {
+      notif.value = { ok: false, message: res.message };
+    }
+  } catch (err) {
+    notif.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal membatalkan presensi anggota.").message,
     };
   } finally {
     pending.value = false;
@@ -571,6 +744,27 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
         >
           Muat Ulang
         </button>
+
+        <template v-if="canAdminManage && tickets.length > 0">
+          <a
+            :href="csvPresensiBaseUrl"
+            download
+            title="Unduh rekap presensi & kupon untuk Google Sheets"
+            class="pressable inline-flex min-h-10 items-center gap-1.5 rounded-full border border-navy-200 bg-white px-3.5 text-xs font-semibold text-navy-800 hover:bg-navy-50"
+          >
+            <UiIcon name="download" class="size-3.5" />
+            CSV (Sheets)
+          </a>
+          <a
+            :href="`${csvPresensiBaseUrl}?pemisah=titikkoma`"
+            download
+            title="Unduh rekap presensi & kupon untuk Excel lokal Indonesia"
+            class="pressable inline-flex min-h-10 items-center gap-1.5 rounded-full border border-navy-200 bg-white px-3.5 text-xs font-semibold text-navy-800 hover:bg-navy-50"
+          >
+            <UiIcon name="download" class="size-3.5" />
+            CSV (Excel)
+          </a>
+        </template>
 
         <NuxtLink
           :to="`/admin/kegiatan/${props.eventId}/scan`"
@@ -770,6 +964,18 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
                     Lihat Tiket
                   </button>
 
+                  <a
+                    v-if="getTicketWhatsappShareUrl(t)"
+                    :href="getTicketWhatsappShareUrl(t)!"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Kirim tautan E-Tiket lewat WhatsApp"
+                    class="pressable inline-flex items-center gap-1 rounded-full bg-sage-100 px-2.5 py-1.5 text-xs font-semibold text-sage-700 ring-1 ring-inset ring-sage-300 hover:bg-sage-200/70"
+                  >
+                    <UiIcon name="chat" class="size-3.5" />
+                    Kirim WA
+                  </a>
+
                   <button
                     v-if="t.attendee_email"
                     type="button"
@@ -964,12 +1170,40 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
                       {{ idx + 1 }}. {{ member.participant_name }}
                       {{ member.participant_note ? ` (${member.participant_note})` : "" }}
                     </span>
-                    <span
-                      v-if="member.checkin_status === 'attended'"
-                      class="rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-bold text-sage-700"
-                    >
-                      Sudah Hadir
-                    </span>
+                    <div v-if="member.checkin_status === 'attended'" class="flex items-center gap-2">
+                      <span class="rounded-full bg-sage-100 px-2.5 py-0.5 text-[11px] font-bold text-sage-700">
+                        Sudah Hadir
+                      </span>
+                      <template v-if="canAdminManage">
+                        <template v-if="confirmUndoKey === `member:${member.id}`">
+                          <button
+                            type="button"
+                            :disabled="pending"
+                            class="pressable rounded-full bg-danger-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-danger-700 disabled:opacity-50"
+                            @click="handleUndoMemberCheckin(selectedTicket.id, member.id)"
+                          >
+                            Ya, Batalkan
+                          </button>
+                          <button
+                            type="button"
+                            class="text-[11px] font-medium text-navy-600 underline underline-offset-2"
+                            @click="confirmUndoKey = null"
+                          >
+                            Batal
+                          </button>
+                        </template>
+                        <button
+                          v-else
+                          type="button"
+                          :disabled="pending"
+                          class="pressable inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-danger-700 ring-1 ring-inset ring-danger-600/25 hover:bg-danger-50 disabled:opacity-50"
+                          @click="confirmUndoKey = `member:${member.id}`"
+                        >
+                          <UiIcon name="undo" class="size-3" />
+                          Batalkan
+                        </button>
+                      </template>
+                    </div>
                     <UiButton
                       v-else
                       type="button"
@@ -1012,6 +1246,40 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
                   Sudah Check-in Lengkap
                 </span>
 
+                <template v-if="canAdminManage && hasAnyCheckin(selectedTicket)">
+                  <template v-if="confirmUndoKey === `ticket:${selectedTicket.id}`">
+                    <UiButton
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      :disabled="pending"
+                      @click="handleUndoCheckin(selectedTicket.id)"
+                    >
+                      <UiIcon name="undo" class="size-4" />
+                      Ya, Batalkan Presensi
+                    </UiButton>
+                    <UiButton
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      @click="confirmUndoKey = null"
+                    >
+                      Tidak Jadi
+                    </UiButton>
+                  </template>
+                  <UiButton
+                    v-else
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    :disabled="pending"
+                    @click="confirmUndoKey = `ticket:${selectedTicket.id}`"
+                  >
+                    <UiIcon name="undo" class="size-4 text-danger-700" />
+                    Batalkan Presensi
+                  </UiButton>
+                </template>
+
                 <UiButton
                   v-for="b in selectedTicket.benefits"
                   :key="b.id"
@@ -1040,6 +1308,28 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
                         ? `+1 Tukar ${b.benefit_name} (${getBenefitStats(b).claimedQty}/${getBenefitStats(b).totalQty})`
                         : `Tukar ${b.benefit_name}`
                   }}
+                </UiButton>
+
+                <a
+                  v-if="getTicketWhatsappShareUrl(selectedTicket)"
+                  :href="getTicketWhatsappShareUrl(selectedTicket)!"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="pressable inline-flex items-center gap-1.5 rounded-full bg-sage-100 px-3.5 py-2 text-sm font-medium text-sage-700 ring-1 ring-inset ring-sage-300 hover:bg-sage-200/70"
+                >
+                  <UiIcon name="chat" class="size-4" />
+                  Kirim Link via WA
+                </a>
+
+                <UiButton
+                  v-if="selectedTicket.public_ticket_url"
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  @click="salinLinkTiket(selectedTicket.public_ticket_url)"
+                >
+                  <UiIcon name="copy" class="size-4" />
+                  {{ copiedTicketLink ? "Tautan Tersalin" : "Salin Link Tiket" }}
                 </UiButton>
 
                 <UiButton

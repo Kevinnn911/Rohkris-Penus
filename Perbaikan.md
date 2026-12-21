@@ -525,3 +525,14 @@
   3. Menambahkan pengujian regresi otomatis pada `tests/unit/nuxt-ssr-shell.test.ts` yang memvalidasi seluruh tag komponen PascalCase di `app/**/*.vue` terhadap skema registrasi auto-import Nuxt 4 dan `.nuxt/components.d.ts`.
   4. Memverifikasi ulang melalui `npm test` (17 file, 207/207 lulus), `npm run typecheck`, `npm run lint`, dan `npm run build` dengan audit `.output/server/chunks/build/` mengonfirmasi nol komponen aplikasi yang tersisa sebagai `resolveComponent(...)`.
 * **Target Deadline:** Selesai (2026-12-18)
+
+
+## [P2] Kelas Warna Tidak Terdefinisi (`text-crimson-700`) pada Peringatan Salin Tautan di Layar Selesai Pendaftaran
+
+* **Priority:** P2 (MEDIUM)
+* **Location:** `app/components/formulir/LayarSelesai.vue`
+* **Severity:** Medium (Visual / Feedback Aksesibilitas)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:** Pesan peringatan saat salin tautan E-Tiket dan tautan ubah jawaban diblokir oleh browser/WebView masih memakai kelas utilitas `text-crimson-700`, padahal skala warna `crimson-*` tidak didefinisikan dalam `@theme` pada `app/assets/css/main.css` (skala warna bahaya/galat yang sah adalah `danger-*`), sehingga teks peringatan tampil tanpa warna galat.
+* **Solution:** Mengganti seluruh `text-crimson-700` pada `app/components/formulir/LayarSelesai.vue` menjadi `text-danger-700` serta menambahkan pengujian regresi otomatis pada `tests/unit/operational-enhancements.test.ts`.
+* **Target Deadline:** Selesai (2026-12-21)

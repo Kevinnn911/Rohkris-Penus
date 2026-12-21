@@ -71,6 +71,7 @@ useHead({
         :event-location="data.event.location"
         :banner-url="data.event.cover_image_url"
         :ticket-design="data.event.ticket_design"
+        :admin-role="data.adminRole ?? null"
         :tickets="data.tickets"
         @refresh="refresh()"
       />

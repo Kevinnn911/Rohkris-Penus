@@ -83,4 +83,7 @@ export type UiIconName =
   | "chart"
   | "ticket"
   | "printer"
-  | "expand";
+  | "expand"
+  | "share"
+  | "undo"
+  | "key";

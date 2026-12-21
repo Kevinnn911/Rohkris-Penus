@@ -339,6 +339,19 @@ useHead(() => {
               </UiExternalButtonLink>
             </div>
 
+            <!-- Simpan ke kalender & bagikan -->
+            <div v-if="event.status !== 'cancelled'" class="mt-6 border-t border-navy-100 pt-5">
+              <SiteEventCalendarShare
+                :title="event.title"
+                :slug="event.slug"
+                :start-at="event.start_at"
+                :end-at="event.end_at"
+                :location="event.location"
+                :description="detail.plainDescription"
+                :share-url="`${siteUrl}/kegiatan/${encodeURIComponent(event.slug)}`"
+              />
+            </div>
+
             <div class="mt-6 border-t border-navy-100 pt-4">
               <NuxtLink
                 to="/kegiatan"

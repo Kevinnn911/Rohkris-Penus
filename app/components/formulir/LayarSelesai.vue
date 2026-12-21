@@ -3,7 +3,10 @@
 import { computed, ref } from "vue";
 
 import type { FormTicketPayload } from "#shared/types/formulir-publik";
+import type { CalendarEventInput } from "#shared/utils/calendar";
 import type { WhatsappInvite } from "#shared/utils/forms/whatsapp";
+
+type CalendarEventProp = CalendarEventInput & { slug?: string };
 
 const props = withDefaults(
   defineProps<{
@@ -14,6 +17,7 @@ const props = withDefaults(
     tickets?: FormTicketPayload[];
     publicTicketUrl?: string | null;
     whatsappInvite?: WhatsappInvite | null;
+    calendarEvent?: CalendarEventProp | null;
     backHref?: string;
   }>(),
   {
@@ -21,6 +25,7 @@ const props = withDefaults(
     tickets: () => [],
     publicTicketUrl: null,
     whatsappInvite: null,
+    calendarEvent: null,
     backHref: undefined,
   },
 );
@@ -220,7 +225,7 @@ async function copyEditUrl() {
           {{ tersalinTiketUrl ? "Tersalin" : "Salin Tautan" }}
         </UiButton>
       </div>
-      <p v-if="gagalSalinTiketUrl" class="mt-2 text-xs text-crimson-700">
+      <p v-if="gagalSalinTiketUrl" class="mt-2 text-xs text-danger-700">
         Salin otomatis diblokir browser. Ketuk kotak tautan di atas lalu pilih Salin manual.
       </p>
     </div>
@@ -273,9 +278,25 @@ async function copyEditUrl() {
           {{ tersalin ? "Tersalin" : "Salin" }}
         </UiButton>
       </div>
-      <p v-if="gagalSalinEdit" class="mt-2 text-xs text-crimson-700">
+      <p v-if="gagalSalinEdit" class="mt-2 text-xs text-danger-700">
         Salin otomatis diblokir browser. Ketuk kotak tautan di atas lalu pilih Salin manual.
       </p>
+    </div>
+
+    <div
+      v-if="calendarEvent"
+      class="mx-auto mt-7 max-w-2xl rounded-card border border-navy-200/80 bg-ivory-50 p-4 text-left print:hidden"
+    >
+      <SiteEventCalendarShare
+        :title="calendarEvent.title"
+        :slug="calendarEvent.slug"
+        :start-at="calendarEvent.startAt"
+        :end-at="calendarEvent.endAt"
+        :location="calendarEvent.location"
+        :description="calendarEvent.description"
+        :share-url="calendarEvent.url"
+        heading="Simpan jadwal & bagikan ke teman"
+      />
     </div>
 
     <div v-if="backHref" class="mt-8 print:hidden">

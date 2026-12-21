@@ -229,6 +229,63 @@ export function toWhatsappChatUrl(rawPhone: string | null | undefined): string |
   return `https://wa.me/${intl}`;
 }
 
+/**
+ * Membangun tautan https://wa.me/62... lengkap dengan teks pesan otomatis (ter-encode aman).
+ */
+export function toWhatsappMessageUrl(
+  rawPhone: string | null | undefined,
+  message: string,
+): string | null {
+  const base = toWhatsappChatUrl(rawPhone);
+  if (!base) return null;
+  const cleanMsg = message.trim();
+  if (!cleanMsg) return base;
+  return `${base}?text=${encodeURIComponent(cleanMsg)}`;
+}
+
+/**
+ * Menyusun pesan WhatsApp siap kirim dari panitia kepada peserta / perwakilan rombongan
+ * berisi kode tiket dan tautan resmi halaman E-Tiket PNG bertanda tangan HMAC.
+ */
+export function buildTicketWhatsappMessage(params: {
+  attendeeName: string;
+  eventTitle: string;
+  ticketCode: string;
+  ticketUrl: string;
+  eventDate?: string | null;
+  eventLocation?: string | null;
+  participantCount?: number;
+}): string {
+  const name = params.attendeeName.trim() || "Peserta";
+  const lines: string[] = [
+    `Halo ${name},`,
+    "",
+    `Berikut E-Tiket resmi kegiatan *${params.eventTitle.trim()}*:`,
+    `Kode Tiket: *${params.ticketCode.trim()}*`,
+  ];
+
+  const count = Math.max(1, Math.floor(params.participantCount ?? 1));
+  if (count > 1) {
+    lines.push(`Jumlah Peserta: ${count} orang`);
+  }
+  if (params.eventDate?.trim()) {
+    lines.push(`Jadwal: ${params.eventDate.trim()}`);
+  }
+  if (params.eventLocation?.trim()) {
+    lines.push(`Lokasi: ${params.eventLocation.trim()}`);
+  }
+
+  lines.push(
+    "",
+    "Buka dan simpan gambar E-Tiket melalui tautan resmi berikut:",
+    params.ticketUrl.trim(),
+    "",
+    "Tunjukkan QR Code pada tiket saat registrasi ulang di lokasi. Terima kasih.",
+  );
+
+  return lines.join("\n");
+}
+
 function findStringAnswer(answers: StoredAnswers, questionId?: string | null): string | null {
   if (!questionId) return null;
   const val = answers[questionId];

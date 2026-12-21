@@ -16,6 +16,7 @@ import type {
   FormTicketPayload,
   KirimFn,
 } from "#shared/types/formulir-publik";
+import type { CalendarEventInput } from "#shared/utils/calendar";
 import { computePath, nextSectionIndex, questionIdsOnPath } from "#shared/utils/forms/branching";
 import {
   COLLECTIVE_DEFAULT_MAX_PARTICIPANTS,
@@ -87,6 +88,7 @@ const props = withDefaults(
     /** Email tidak bisa diubah pada halaman ubah jawaban. */
     emailLocked?: boolean;
     initialFiles?: Record<string, BerkasLama[]>;
+    calendarEvent?: (CalendarEventInput & { slug?: string }) | null;
     backHref?: string;
     /** Mode pratinjau builder: tanpa kirim sungguhan. */
     preview?: boolean;
@@ -112,6 +114,7 @@ const props = withDefaults(
     initialEmail: "",
     emailLocked: false,
     initialFiles: () => ({}),
+    calendarEvent: null,
     backHref: undefined,
     preview: false,
     previewWhatsappInvite: null,
@@ -832,6 +835,7 @@ function reloadPage() {
       :tickets="selesai.tickets"
       :public-ticket-url="selesai.publicTicketUrl"
       :whatsapp-invite="selesai.whatsappInvite"
+      :calendar-event="calendarEvent"
       :back-href="backHref"
     />
   </div>

@@ -287,4 +287,5 @@ export type TicketWithBenefits = EventTicketRow & {
   checked_in_by_name?: string | null;
   attendee_phone?: string | null;
   attendee_org?: string | null;
+  public_ticket_url?: string | null;
 };

@@ -3,14 +3,17 @@
 import { createError, defineEventHandler, getQuery, getRouterParam } from "h3";
 
 import { formatRentangKegiatan, formatTanggal } from "#shared/utils/date";
+import { getPublicOrigin } from "~~/server/utils/auth/csrf";
 import { requireAdminForApi } from "~~/server/utils/auth/guard";
 import { getEventById } from "~~/server/utils/data/admin";
 import { getFormByEventId } from "~~/server/utils/data/forms";
 import { ensureExtendedFormTicketSchema } from "~~/server/utils/db/ensure-collective-schema";
+import { getTicketSigningSecret } from "~~/server/utils/env";
 import { getEventTickets } from "~~/server/utils/tickets/data";
+import { buildPublicTicketUrl } from "~~/server/utils/tickets/ticket-code";
 
 export default defineEventHandler(async (event) => {
-  await requireAdminForApi(event);
+  const auth = await requireAdminForApi(event);
   await ensureExtendedFormTicketSchema();
 
   const id = getRouterParam(event, "id") ?? "";
@@ -28,6 +31,7 @@ export default defineEventHandler(async (event) => {
       eventDate,
       hasForm: false,
       redemptionMode: "flexible" as const,
+      adminRole: auth.admin.role,
       tickets: [],
     };
   }
@@ -40,13 +44,20 @@ export default defineEventHandler(async (event) => {
       ? rawStatus
       : undefined;
 
-  const tickets = await getEventTickets(id, { search, checkinStatus });
+  const rawTickets = await getEventTickets(id, { search, checkinStatus });
+  const origin = getPublicOrigin(event);
+  const canSignTicket = Boolean(getTicketSigningSecret());
+  const tickets = rawTickets.map((t) => ({
+    ...t,
+    public_ticket_url: canSignTicket ? buildPublicTicketUrl(origin, t.ticket_code) : null,
+  }));
 
   return {
     event: eventRow,
     eventDate,
     hasForm: true,
     redemptionMode: form.ticket_redemption_mode ?? "flexible",
+    adminRole: auth.admin.role,
     tickets,
   };
 });

@@ -9,6 +9,11 @@ definePageMeta({
 });
 
 const route = useRoute();
+const config = useRuntimeConfig();
+const requestUrl = useRequestURL();
+const configuredSiteUrl =
+  typeof config.public.siteUrl === "string" ? config.public.siteUrl.trim() : "";
+const siteUrl = (configuredSiteUrl || requestUrl.origin).replace(/\/+$/, "");
 const slug = computed(() => String(route.params.slug ?? ""));
 
 const { data, error } = await useAsyncData<PublicFormResponse>(
@@ -46,6 +51,15 @@ useHead(() => ({
 
 const formData = computed(() => data.value!);
 const kembali = computed(() => `/kegiatan/${formData.value.event.slug}`);
+const calendarEvent = computed(() => ({
+  title: formData.value.event.title,
+  slug: formData.value.event.slug,
+  startAt: formData.value.event.start_at,
+  endAt: formData.value.event.end_at,
+  location: formData.value.event.location,
+  description: formData.value.event.summary,
+  url: `${siteUrl}/kegiatan/${encodeURIComponent(formData.value.event.slug)}`,
+}));
 const sudahTerkirim = ref(false);
 
 watch(slug, () => {
@@ -137,6 +151,7 @@ async function submitForm(fd: FormData): Promise<PublicFormSubmitResult> {
         :schools="formData.form!.schools"
         :remaining-quota="remainingQuota"
         :on-submit="submitForm"
+        :calendar-event="calendarEvent"
         :back-href="kembali"
         @submitted="sudahTerkirim = true"
       />

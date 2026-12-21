@@ -1220,3 +1220,21 @@
      - `npm run build`: sukses (`9.07 MB`, `2.38 MB gzip`, `exit code 0`).
 * **Impact:**
   - Ketentuan peserta yang mencapai puluhan baris (~35 baris) tidak lagi menjadi tembok teks di layar ponsel sebelum kotak **Informasi Kegiatan & tombol Daftar Sekarang**, sementara ketentuan singkat tetap tampil penuh tanpa tombol tambahan.
+
+
+## [DONE] Peningkatan Operasional Hari-H, Kalender & Bagikan Publik, Akun Admin, & Health Check
+
+* **Status:** Selesai (Production Ready)
+* **Feature:**
+  1. **Ekspor CSV Rekap Presensi & Penukaran Kupon:** Pengurus (`Admin` & `Super Admin`) dapat mengunduh rekap kehadiran peserta, daftar anggota rombongan, waktu check-in WIB, pencatat presensi, serta penukaran kupon dalam format CSV (Google Sheets `,` dan Excel `;`) dengan UTF-8 BOM dan proteksi *formula injection*.
+  2. **Kirim Link E-Tiket via WhatsApp & Salin Tautan:** Menambahkan tautan resmi E-Tiket bertanda tangan HMAC pada daftar tiket admin serta tombol `Kirim WA` (pesan terformat otomatis melalui `wa.me`) dan `Salin Link Tiket` untuk membantu peserta yang lupa menyimpan tiket.
+  3. **Batal Check-in (Undo Presensi) Khusus Admin/Super Admin:** Menambahkan endpoint atomik `DELETE` dan tombol konfirmasi 2 tahap pada modal tiket admin untuk membatalkan presensi tiket maupun per anggota rombongan bila terjadi salah klik/scan di meja registrasi.
+  4. **Simpan ke Kalender (Google Calendar & `.ics`) & Bagikan:** Menambahkan utilitas RFC 5545 (`shared/utils/calendar.ts`) dan komponen `SiteEventCalendarShare` pada halaman detail kegiatan serta layar selesai pendaftaran.
+  5. **Ganti Kata Sandi Mandiri Panel Admin (`/admin/akun`):** Menambahkan halaman **Akun & Sandi** beserta endpoint `POST /api/auth/password` dengan verifikasi kata sandi lama, validasi minimal 10 karakter, *throttling* percobaan gagal, dan pencabutan sesi perangkat lain (`destroyOtherSessionsFor`).
+  6. **Endpoint Pemantauan Kesehatan (`/api/health`):** Menambahkan `GET /api/health` (`Cache-Control: no-store`) yang menguji koneksi MySQL (`SELECT 1 AS ok`) dan mengembalikan HTTP `200`/`503` tanpa mengekspos detail galat internal database.
+* **Technical Implementation:**
+  - Server & API: `server/utils/tickets/csv.ts`, `server/routes/admin/kegiatan/[id]/tiket/csv.get.ts`, `server/utils/tickets/data.ts` (`revokeCheckin`, `revokeParticipantCheckin`), `server/api/admin/tickets/[ticketId]/checkin.delete.ts`, `server/api/admin/tickets/[ticketId]/members/[memberId]/checkin.delete.ts`, `server/api/admin/events/[id]/tickets.get.ts`, `server/utils/auth/session.ts` (`destroyOtherSessionsFor`), `server/api/auth/password.post.ts`, `server/api/health.get.ts`, dan `server/utils/auth/csrf.ts`.
+  - Shared & UI: `shared/utils/calendar.ts`, `shared/utils/forms/collective.ts` (`toWhatsappMessageUrl`, `buildTicketWhatsappMessage`), `shared/types/db.ts`, `shared/types/admin.ts`, `shared/types/ui.ts`, `app/components/ui/Icon.vue`, `app/components/site/EventCalendarShare.vue`, `app/components/admin/tiket/ManajemenTiket.vue`, `app/pages/admin/kegiatan/[id]/tiket.vue`, `app/components/admin/FormGantiSandi.vue`, `app/components/admin/FormTambahAdmin.vue`, `app/pages/admin/akun.vue`, `app/layouts/admin.vue`, `app/pages/kegiatan/[slug]/index.vue`, `app/components/formulir/LayarSelesai.vue`, `app/components/formulir/FormulirPublik.vue`, `app/pages/kegiatan/[slug]/daftar/index.vue`, dan `app/pages/kegiatan/[slug]/daftar/ubah/[token].vue`.
+  - Verifikasi Otomatis: Menambahkan `tests/unit/operational-enhancements.test.ts` serta menjalankan `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
+* **Impact:**
+  - Panitia memiliki alur hari-H yang lengkap (rekap presensi/kupon langsung ke CSV, bantuan kirim link tiket via WhatsApp dalam satu klik, dan koreksi salah scan yang aman), peserta dapat menyimpan jadwal acara ke Google Calendar/Apple Calendar dan membagikannya, pengurus dapat mengganti kata sandinya sendiri secara mandiri, serta server VPS siap dipantau otomatis melalui `/api/health`.

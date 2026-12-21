@@ -17,6 +17,11 @@ useHead({
 });
 
 const route = useRoute();
+const config = useRuntimeConfig();
+const requestUrl = useRequestURL();
+const configuredSiteUrl =
+  typeof config.public.siteUrl === "string" ? config.public.siteUrl.trim() : "";
+const siteUrl = (configuredSiteUrl || requestUrl.origin).replace(/\/+$/, "");
 const slug = computed(() => String(route.params.slug ?? ""));
 const token = computed(() => String(route.params.token ?? ""));
 
@@ -49,6 +54,15 @@ if (error.value || !data.value) {
 
 const editData = computed(() => data.value!);
 const kembali = computed(() => `/kegiatan/${editData.value.event.slug}`);
+const calendarEvent = computed(() => ({
+  title: editData.value.event.title,
+  slug: editData.value.event.slug,
+  startAt: editData.value.event.start_at,
+  endAt: editData.value.event.end_at,
+  location: editData.value.event.location,
+  description: editData.value.event.summary,
+  url: `${siteUrl}/kegiatan/${encodeURIComponent(editData.value.event.slug)}`,
+}));
 const isEditable = computed(
   () =>
     editData.value.canEdit &&
@@ -115,6 +129,7 @@ async function saveEdit(fd: FormData): Promise<PublicFormSubmitResult> {
         :initial-email="editData.response!.email"
         email-locked
         :initial-files="editData.response!.files"
+        :calendar-event="calendarEvent"
         :back-href="kembali"
         submit-label="Simpan perubahan"
       />

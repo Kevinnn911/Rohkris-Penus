@@ -98,7 +98,7 @@ async function handleSubmit() {
       wajib
       :minlength="10"
       autocomplete="new-password"
-      bantuan="Minimal 10 karakter. Sampaikan langsung ke admin baru; minta ia menggantinya bila fitur ganti kata sandi tersedia."
+      bantuan="Minimal 10 karakter. Sampaikan langsung ke admin baru; minta ia segera menggantinya lewat menu Akun & Sandi."
       :error="err?.password"
     />
 

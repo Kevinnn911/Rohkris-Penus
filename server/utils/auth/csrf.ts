@@ -157,6 +157,7 @@ export function isNoStorePath(pathname: string): boolean {
     path.startsWith("/api/admin/") ||
     path === "/api/auth" ||
     path.startsWith("/api/auth/") ||
+    path === "/api/health" ||
     path === "/tiket" ||
     path.startsWith("/tiket/") ||
     path.startsWith("/api/public/tickets/") ||

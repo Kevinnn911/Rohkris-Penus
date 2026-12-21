@@ -1,6 +1,7 @@
 // File: shared/types/admin.ts
 
 import type {
+  AdminRole,
   AdminUser,
   AnnouncementRow,
   EventRow,
@@ -87,6 +88,7 @@ export type AdminEventTicketsResponse = {
   eventDate: string | null;
   hasForm: boolean;
   redemptionMode: "flexible" | "all_in_one";
+  adminRole?: AdminRole;
   tickets: TicketWithBenefits[];
 };
 
