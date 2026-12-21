@@ -90,7 +90,7 @@ const jumlahAktif = computed(() => daftarAdmin.value.filter((admin) => admin.is_
       </div>
 
       <div class="overflow-x-auto px-2.5 pb-2.5">
-        <table class="w-full min-w-[46rem] text-left text-sm">
+        <table class="w-full text-left text-sm">
           <caption class="sr-only">Daftar pengguna dengan akses panel admin</caption>
           <thead class="text-xs text-navy-600 [&_th]:bg-ivory-100 [&_th:first-child]:rounded-l-full [&_th:last-child]:rounded-r-full">
             <tr>
@@ -98,7 +98,7 @@ const jumlahAktif = computed(() => daftarAdmin.value.filter((admin) => admin.is_
               <th scope="col" class="px-4 py-3 font-semibold">Peran</th>
               <th scope="col" class="px-4 py-3 font-semibold">Status</th>
               <th scope="col" class="px-4 py-3 font-semibold">Ditambahkan</th>
-              <th scope="col" class="px-4 py-3 font-semibold">Aksi</th>
+              <th scope="col" class="px-4 py-3 text-right font-semibold">Aksi</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-navy-100">
@@ -107,14 +107,14 @@ const jumlahAktif = computed(() => daftarAdmin.value.filter((admin) => admin.is_
               :key="admin.id"
               class="align-middle transition-colors hover:bg-navy-50/70"
             >
-              <td class="px-4 py-4">
+              <td class="min-w-[14rem] px-4 py-3.5">
                 <div class="flex items-center gap-3">
                   <span
                     aria-hidden="true"
                     :class="
                       admin.role === 'super_admin'
-                        ? 'grid size-11 shrink-0 place-items-center rounded-full bg-navy-950 text-sm font-semibold text-white'
-                        : 'grid size-11 shrink-0 place-items-center rounded-full bg-navy-100 text-sm font-bold text-navy-800'
+                        ? 'grid size-10 shrink-0 place-items-center rounded-full bg-navy-950 text-xs font-semibold text-white'
+                        : 'grid size-10 shrink-0 place-items-center rounded-full bg-navy-100 text-xs font-bold text-navy-800'
                     "
                   >
                     {{ inisial(admin.display_name) }}
@@ -135,20 +135,20 @@ const jumlahAktif = computed(() => daftarAdmin.value.filter((admin) => admin.is_
                   </div>
                 </div>
               </td>
-              <td class="px-4 py-4">
+              <td class="whitespace-nowrap px-4 py-3.5">
                 <UiBadge :tone="admin.role === 'super_admin' ? 'gold' : 'neutral'" class="whitespace-nowrap">
                   {{ ROLE_LABEL[admin.role] }}
                 </UiBadge>
               </td>
-              <td class="px-4 py-4">
+              <td class="whitespace-nowrap px-4 py-3.5">
                 <UiBadge :tone="admin.is_active ? 'success' : 'danger'" class="whitespace-nowrap">
                   {{ admin.is_active ? "Aktif" : "Nonaktif" }}
                 </UiBadge>
               </td>
-              <td class="whitespace-nowrap px-4 py-4 text-navy-700">
+              <td class="whitespace-nowrap px-4 py-3.5 text-navy-700">
                 {{ formatTanggalSingkat(admin.created_at) ?? "\u2014" }}
               </td>
-              <td class="px-4 py-4">
+              <td class="whitespace-nowrap px-4 py-3.5 text-right">
                 <AdminAksiAdmin
                   :id="admin.id"
                   :aktif="admin.is_active"

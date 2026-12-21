@@ -28,7 +28,7 @@ async function hapusPengumuman(): Promise<AdminActionResult> {
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-2">
+  <div class="inline-flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
     <NuxtLink
       :to="`/admin/pengumuman/${props.id}`"
       :class="kelasTombolBulat('secondary')"

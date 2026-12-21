@@ -68,7 +68,7 @@ const pengumuman = computed(() => data.value?.announcements ?? []);
     </AdminKosongAdmin>
 
     <AdminKartuTabel v-else>
-      <table :class="`${kelasTabel.tabel} min-w-[52rem]`">
+      <table :class="kelasTabel.tabel">
         <caption class="sr-only">Daftar pengumuman</caption>
         <thead :class="kelasTabel.thead">
           <tr>
@@ -76,12 +76,12 @@ const pengumuman = computed(() => data.value?.announcements ?? []);
             <th scope="col" :class="kelasTabel.th">Masa tayang</th>
             <th scope="col" :class="kelasTabel.th">Prioritas</th>
             <th scope="col" :class="kelasTabel.th">Status</th>
-            <th scope="col" :class="kelasTabel.th">Aksi</th>
+            <th scope="col" :class="`${kelasTabel.th} text-right`">Aksi</th>
           </tr>
         </thead>
         <tbody :class="kelasTabel.tbody">
           <tr v-for="item in pengumuman" :key="item.id" :class="kelasTabel.tr">
-            <td :class="`${kelasTabel.td} max-w-[20rem]`">
+            <td :class="`${kelasTabel.td} min-w-[13rem] max-w-[20rem]`">
               <NuxtLink :to="`/admin/pengumuman/${item.id}`" :class="kelasTabel.tautanJudul">
                 {{ item.title }}
               </NuxtLink>
@@ -93,17 +93,17 @@ const pengumuman = computed(() => data.value?.announcements ?? []);
               {{ " " }}
               {{ formatTanggalSingkat(item.ends_at) ?? "tanpa batas" }}
             </td>
-            <td :class="kelasTabel.td">
-              <span class="inline-flex min-w-9 items-center justify-center rounded-full bg-navy-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-navy-800 ring-1 ring-inset ring-navy-600/10">
+            <td :class="`${kelasTabel.td} whitespace-nowrap`">
+              <span class="inline-flex min-w-8 items-center justify-center rounded-full bg-navy-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-navy-800 ring-1 ring-inset ring-navy-600/10">
                 {{ item.priority }}
               </span>
             </td>
-            <td :class="kelasTabel.td">
+            <td :class="`${kelasTabel.td} whitespace-nowrap`">
               <UiBadge :tone="STATUS_TONE[item.status] ?? 'neutral'">
                 {{ STATUS_LABEL[item.status] ?? item.status }}
               </UiBadge>
             </td>
-            <td :class="`${kelasTabel.td} min-w-[11rem]`">
+            <td :class="`${kelasTabel.td} text-right whitespace-nowrap`">
               <AdminAksiPengumuman
                 :id="item.id"
                 :judul="item.title"

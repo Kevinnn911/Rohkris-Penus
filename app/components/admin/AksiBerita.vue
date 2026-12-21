@@ -44,16 +44,7 @@ function hapusBerita() {
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-2">
-    <NuxtLink
-      :to="`/admin/berita/${props.id}`"
-      :class="kelasTombolBulat('secondary')"
-      title="Edit"
-    >
-      <UiIcon name="edit" />
-      <span class="sr-only">Edit</span>
-    </NuxtLink>
-
+  <div class="inline-flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
     <AdminTombolAksi
       v-if="props.status !== 'published'"
       label="Terbitkan"
@@ -67,6 +58,15 @@ function hapusBerita() {
       ikon="eye"
       :on-aksi="() => ubahStatus('draft')"
     />
+
+    <NuxtLink
+      :to="`/admin/berita/${props.id}`"
+      :class="kelasTombolBulat('secondary')"
+      title="Edit"
+    >
+      <UiIcon name="edit" />
+      <span class="sr-only">Edit</span>
+    </NuxtLink>
 
     <AdminTombolAksi
       v-if="props.status !== 'archived'"

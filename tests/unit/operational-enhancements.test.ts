@@ -257,6 +257,15 @@ describe("LayarSelesai CSS color fix & UI wiring regression", () => {
     );
     const adminLayout = readFileSync(path.join(rootDir, "app/layouts/admin.vue"), "utf8");
     const adminAkun = readFileSync(path.join(rootDir, "app/pages/admin/akun.vue"), "utf8");
+    const mainCss = readFileSync(path.join(rootDir, "app/assets/css/main.css"), "utf8");
+    const adminEventsPage = readFileSync(
+      path.join(rootDir, "app/pages/admin/kegiatan/index.vue"),
+      "utf8",
+    );
+    const aksiEvent = readFileSync(
+      path.join(rootDir, "app/components/admin/AksiEvent.vue"),
+      "utf8",
+    );
 
     expect(layarSelesai).not.toContain("crimson-");
     expect(layarSelesai).toContain("text-danger-700");
@@ -264,6 +273,11 @@ describe("LayarSelesai CSS color fix & UI wiring regression", () => {
     expect(detailKegiatan).toContain("SiteEventCalendarShare");
     expect(adminLayout).toContain("/admin/akun");
     expect(adminAkun).toContain("AdminFormGantiSandi");
+    expect(mainCss).toContain("scrollbar-width: none;");
+    expect(mainCss).toContain("*::-webkit-scrollbar");
+    expect(adminEventsPage).not.toContain("min-w-[66rem]");
+    expect(adminEventsPage).not.toContain("min-w-[25rem]");
+    expect(aksiEvent).toContain("flex-nowrap");
   });
 });
 

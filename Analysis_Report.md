@@ -1238,3 +1238,17 @@
   - Verifikasi Otomatis: Menambahkan `tests/unit/operational-enhancements.test.ts` serta menjalankan `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
 * **Impact:**
   - Panitia memiliki alur hari-H yang lengkap (rekap presensi/kupon langsung ke CSV, bantuan kirim link tiket via WhatsApp dalam satu klik, dan koreksi salah scan yang aman), peserta dapat menyimpan jadwal acara ke Google Calendar/Apple Calendar dan membagikannya, pengurus dapat mengganti kata sandinya sendiri secara mandiri, serta server VPS siap dipantau otomatis melalui `/api/health`.
+
+
+## [DONE] Penyembunyian Visual Scrollbar Global & Perapian Tata Letak Tabel Aksi Admin
+
+* **Status:** Selesai (Production Ready)
+* **Feature:**
+  1. **Scrollbar Tak Terlihat Global (Fungsi Gulir Tetap Aktif):** Menghilangkan tampilan visual scrollbar (termasuk tombol panah atas/bawah dan track) di seluruh halaman publik, sidebar panel admin, modal, serta tabel tanpa menonaktifkan gulir mouse/trackpad/sentuh/keyboard.
+  2. **Perapian Tabel & Baris Aksi Panel Admin:** Merapikan kolom **Aksi** pada tabel **Kelola Kegiatan**, **Kelola Berita**, **Kelola Pengumuman**, dan **Kelola Admin** agar seluruh tombol tampil dalam satu baris horizontal seragam (`36px`), sejajar tengah vertikal, tidak terpotong di tepi kartu, dan tidak turun ke baris kedua secara acak, serta memberi penanda emas halus pada ikon **Unggulan** saat aktif.
+* **Technical Implementation:**
+  - Global CSS: `app/assets/css/main.css` (`html, body, *` dengan `scrollbar-width: none`, `-ms-overflow-style: none`, dan `::-webkit-scrollbar { display: none; width: 0; height: 0; }`).
+  - Utilitas & Layout Admin: `shared/utils/admin-table-classes.ts` (`align-middle`, padding ringkas), `shared/utils/admin-button-classes.ts` (tinggi seragam `36px` & varian `gold`), `app/layouts/admin.vue`, `app/pages/admin/kegiatan/index.vue`, `app/components/admin/AksiEvent.vue`, `app/pages/admin/berita/index.vue`, `app/components/admin/AksiBerita.vue`, `app/pages/admin/pengumuman/index.vue`, `app/components/admin/AksiPengumuman.vue`, `app/pages/admin/akses.vue`, dan `app/components/admin/AksiAdmin.vue`.
+  - Pengujian regresi diperbarui pada `tests/unit/operational-enhancements.test.ts`.
+* **Impact:**
+  - Tampilan web publik maupun panel admin jauh lebih bersih tanpa bilah scroll bawaan Windows, dan seluruh tabel admin terlihat proporsional, sejajar, serta bebas dari tombol aksi yang terpotong.

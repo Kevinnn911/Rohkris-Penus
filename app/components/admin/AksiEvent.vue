@@ -57,16 +57,7 @@ function hapusEvent() {
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-2">
-    <NuxtLink
-      :to="`/admin/kegiatan/${props.id}`"
-      :class="kelasTombolBulat('secondary')"
-      title="Edit"
-    >
-      <UiIcon name="edit" />
-      <span class="sr-only">Edit</span>
-    </NuxtLink>
-
+  <div class="inline-flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
     <AdminTombolAksi
       v-if="props.status !== 'published'"
       label="Terbitkan"
@@ -81,6 +72,23 @@ function hapusEvent() {
       :pesan-konfirmasi="`Kembalikan kegiatan \u201C${props.judul}\u201D menjadi draft? Halaman publik dan formulir pendaftaran tidak dapat diakses selama berstatus draft.`"
       :on-konfirmasi="() => ubahStatus('draft')"
       label-loading="Memproses&#x2026;"
+    />
+
+    <NuxtLink
+      :to="`/admin/kegiatan/${props.id}`"
+      :class="kelasTombolBulat('secondary')"
+      title="Edit"
+    >
+      <UiIcon name="edit" />
+      <span class="sr-only">Edit</span>
+    </NuxtLink>
+
+    <AdminTombolAksi
+      :label="props.unggulan ? 'Lepas unggulan' : 'Jadikan unggulan'"
+      :variant="props.unggulan ? 'gold' : 'secondary'"
+      ikon-saja
+      ikon="star"
+      :on-aksi="() => ubahUnggulan(!props.unggulan)"
     />
 
     <AdminTombolAksi
@@ -99,13 +107,6 @@ function hapusEvent() {
       :pesan-konfirmasi="`Tandai kegiatan \u201C${props.judul}\u201D sebagai DIBATALKAN? Seluruh E-Tiket yang telah terbit akan ditandai tidak berlaku.`"
       :on-konfirmasi="() => ubahStatus('cancelled')"
       label-loading="Memproses&#x2026;"
-    />
-
-    <AdminTombolAksi
-      :label="props.unggulan ? 'Lepas unggulan' : 'Jadikan unggulan'"
-      ikon-saja
-      ikon="star"
-      :on-aksi="() => ubahUnggulan(!props.unggulan)"
     />
 
     <AdminTombolKonfirmasi

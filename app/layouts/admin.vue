@@ -111,7 +111,7 @@ async function handleLogout() {
 
     <!-- Sidebar (desktop: kartu putih melayang) / header bertumpuk (ponsel) -->
     <header class="border-b border-navy-200/80 bg-white lg:sticky lg:top-5 lg:flex lg:h-[calc(100dvh-2.5rem)] lg:w-72 lg:shrink-0 lg:flex-col lg:rounded-panel lg:border lg:shadow-soft">
-      <div class="flex items-center justify-between gap-3 px-4 pb-3 pt-4 sm:px-6 lg:block lg:px-6 lg:pb-5 lg:pt-7">
+      <div class="flex items-center justify-between gap-3 px-4 pb-3 pt-4 sm:px-6 lg:block lg:px-6 lg:pb-4 lg:pt-6">
         <NuxtLink to="/admin" class="min-w-0 rounded-xl">
           <SiteBrand />
           <span class="sr-only">&mdash; Panel Admin, ke dashboard</span>
@@ -163,7 +163,7 @@ async function handleLogout() {
               :aria-current="isNavActive(item.href, item.exact) ? 'page' : undefined"
               :class="
                 cn(
-                  'pressable group flex min-h-11 items-center gap-3 whitespace-nowrap rounded-full px-4 text-sm',
+                  'pressable group flex min-h-11 items-center gap-3 whitespace-nowrap rounded-full px-4 text-sm lg:min-h-10',
                   isNavActive(item.href, item.exact)
                     ? 'bg-gold-300 font-medium text-navy-950'
                     : 'bg-white text-navy-700 ring-1 ring-inset ring-navy-200 hover:bg-navy-50 hover:text-navy-950 lg:ring-0',

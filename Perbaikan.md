@@ -536,3 +536,18 @@
 * **Root Cause:** Pesan peringatan saat salin tautan E-Tiket dan tautan ubah jawaban diblokir oleh browser/WebView masih memakai kelas utilitas `text-crimson-700`, padahal skala warna `crimson-*` tidak didefinisikan dalam `@theme` pada `app/assets/css/main.css` (skala warna bahaya/galat yang sah adalah `danger-*`), sehingga teks peringatan tampil tanpa warna galat.
 * **Solution:** Mengganti seluruh `text-crimson-700` pada `app/components/formulir/LayarSelesai.vue` menjadi `text-danger-700` serta menambahkan pengujian regresi otomatis pada `tests/unit/operational-enhancements.test.ts`.
 * **Target Deadline:** Selesai (2026-12-21)
+
+
+## [P2] Tampilan Scrollbar Bawaan Browser & Kolom Aksi Tabel Admin Terpotong / Menumpuk Dua Baris
+
+* **Priority:** P2 (MEDIUM)
+* **Location:** `app/assets/css/main.css`, `app/layouts/admin.vue`, `shared/utils/admin-table-classes.ts`, `shared/utils/admin-button-classes.ts`, `app/pages/admin/kegiatan/index.vue`, `app/components/admin/AksiEvent.vue`, `app/pages/admin/berita/index.vue`, `app/components/admin/AksiBerita.vue`, `app/pages/admin/pengumuman/index.vue`, `app/components/admin/AksiPengumuman.vue`, `app/pages/admin/akses.vue`, `app/components/admin/AksiAdmin.vue`
+* **Severity:** Medium (Visual Polish & Layout Integrity)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Bilah scrollbar bawaan sistem (track, thumb, dan tombol panah atas/bawah) tampil pada jendela utama, sidebar admin, dan kontainer tabel berlebih.
+  2. Tabel **Kelola Kegiatan** menggunakan `min-w-[66rem]` (`1056px`) dan kolom aksi `min-w-[25rem]` dengan 6 tombol berukuran `44px` (`size-11`) dalam `flex-wrap`, sehingga pada layar laptop standar tombol aksi turun menjadi 2 baris yang tidak seimbang sekaligus terpotong di tepi kanan kartu tabel.
+* **Solution:**
+  1. Menyembunyikan tampilan bilah scroll secara global (`scrollbar-width: none`, `-ms-overflow-style: none`, dan `::-webkit-scrollbar { display: none; width: 0; height: 0; }`) pada `app/assets/css/main.css` untuk seluruh halaman publik maupun panel admin sambil tetap mempertahankan fungsi gulir penuh.
+  2. Menyeragamkan tinggi tombol aksi tabel admin menjadi `36px` (`size-9` / `min-h-9`), menyusun seluruh tombol aksi dalam satu baris horizontal rapi (`flex-nowrap justify-end gap-1.5`) dengan perataan tengah vertikal (`align-middle`), menggabungkan tampilan tanggal & kategori secara ringkas pada kolom **Jadwal**, serta menghapus paksaan `min-w-[66rem]`/`min-w-[25rem]` pada tabel admin.
+* **Target Deadline:** Selesai (2026-12-21)

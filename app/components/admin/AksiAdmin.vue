@@ -58,7 +58,7 @@ function ubahPeran(role: AdminRole) {
     Akun Anda sendiri
   </span>
 
-  <div v-else class="flex flex-wrap items-start gap-2">
+  <div v-else class="inline-flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
     <AdminTombolKonfirmasi
       v-if="props.aktif"
       label="Cabut akses"

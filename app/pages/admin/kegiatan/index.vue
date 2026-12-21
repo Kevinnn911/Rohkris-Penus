@@ -70,22 +70,21 @@ const events = computed(() => data.value?.events ?? []);
     </AdminKosongAdmin>
 
     <AdminKartuTabel v-else>
-      <table :class="`${kelasTabel.tabel} min-w-[66rem]`">
+      <table :class="kelasTabel.tabel">
         <caption class="sr-only">Daftar seluruh kegiatan Rohkris</caption>
         <thead :class="kelasTabel.thead">
           <tr>
             <th scope="col" :class="kelasTabel.th">Judul</th>
-            <th scope="col" :class="kelasTabel.th">Kategori</th>
-            <th scope="col" :class="kelasTabel.th">Tanggal</th>
+            <th scope="col" :class="kelasTabel.th">Jadwal</th>
             <th scope="col" :class="kelasTabel.th">Status</th>
             <th scope="col" :class="kelasTabel.th">Pendaftaran</th>
-            <th scope="col" :class="kelasTabel.th">Aksi</th>
+            <th scope="col" :class="`${kelasTabel.th} text-right`">Aksi</th>
           </tr>
         </thead>
         <tbody :class="kelasTabel.tbody">
           <tr v-for="event in events" :key="event.id" :class="kelasTabel.tr">
-            <td :class="`${kelasTabel.td} max-w-[18rem]`">
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <td :class="`${kelasTabel.td} min-w-[13rem] max-w-[18rem]`">
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <NuxtLink :to="`/admin/kegiatan/${event.id}`" :class="kelasTabel.tautanJudul">
                   {{ event.title }}
                 </NuxtLink>
@@ -93,15 +92,15 @@ const events = computed(() => data.value?.events ?? []);
                   Unggulan
                 </UiBadge>
               </div>
-              <p class="mt-1 truncate text-xs text-navy-500">/{{ event.slug }}</p>
+              <p class="mt-0.5 truncate text-xs text-navy-500">/{{ event.slug }}</p>
             </td>
-            <td :class="`${kelasTabel.td} whitespace-nowrap text-navy-700`">
-              {{ event.category }}
+            <td :class="`${kelasTabel.td} whitespace-nowrap`">
+              <p class="font-medium tabular-nums text-navy-900">
+                {{ formatTanggalSingkat(event.start_at) ?? "\u2014" }}
+              </p>
+              <p class="mt-0.5 text-xs text-navy-500">{{ event.category }}</p>
             </td>
-            <td :class="`${kelasTabel.td} whitespace-nowrap tabular-nums text-navy-700`">
-              {{ formatTanggalSingkat(event.start_at) ?? "\u2014" }}
-            </td>
-            <td :class="kelasTabel.td">
+            <td :class="`${kelasTabel.td} whitespace-nowrap`">
               <UiBadge :tone="STATUS_TONE[event.status] ?? 'neutral'">
                 {{ STATUS_LABEL[event.status] ?? event.status }}
               </UiBadge>
@@ -112,14 +111,13 @@ const events = computed(() => data.value?.events ?? []);
               </UiBadge>
               <div
                 v-if="event.registration_mode === 'internal'"
-                class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs"
+                class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs"
               >
                 <NuxtLink
                   :to="`/admin/kegiatan/${event.id}/respons`"
                   class="text-navy-600 underline-offset-4 hover:text-navy-950 hover:underline"
                 >
-                  Formulir internal &middot; {{ event.form?.responseCount ?? 0 }}
-                  {{ event.form?.quota ? `/${event.form.quota}` : "" }} peserta
+                  {{ event.form?.responseCount ?? 0 }}{{ event.form?.quota ? `/${event.form.quota}` : "" }} peserta
                 </NuxtLink>
                 <NuxtLink
                   :to="`/admin/kegiatan/${event.id}/scan`"
@@ -130,7 +128,7 @@ const events = computed(() => data.value?.events ?? []);
                 </NuxtLink>
               </div>
             </td>
-            <td :class="`${kelasTabel.td} min-w-[25rem]`">
+            <td :class="`${kelasTabel.td} text-right whitespace-nowrap`">
               <AdminAksiEvent
                 :id="event.id"
                 :status="event.status"

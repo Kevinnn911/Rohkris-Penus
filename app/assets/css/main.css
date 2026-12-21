@@ -194,9 +194,30 @@
 /* Sembunyikan scrollbar pada carousel horizontal (tetap bisa digulir). */
 @utility scrollbar-none {
   scrollbar-width: none;
+  -ms-overflow-style: none;
   &::-webkit-scrollbar {
     display: none;
+    width: 0;
+    height: 0;
   }
+}
+
+/*
+ * Sembunyikan tampilan bilah scroll di seluruh situs (publik & panel admin)
+ * sambil tetap menjaga seluruh fungsi gulir (mouse wheel, trackpad, sentuh, keyboard).
+ */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* Carousel kategori: centering murni CSS berbasis container query agar nol pergeseran saat SSR/refresh. */
