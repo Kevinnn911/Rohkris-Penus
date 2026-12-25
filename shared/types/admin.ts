@@ -157,6 +157,33 @@ export type AdminSettingsResponse = {
   settings: SiteSettings;
 };
 
+export type AdminMailConfigSource = "database" | "env" | "none";
+
+export type AdminMailSettingsView = {
+  source: AdminMailConfigSource;
+  configured: boolean;
+  hasDatabaseConfig: boolean;
+  hasEnvFallback: boolean;
+  canEncrypt: boolean;
+  db: {
+    mail_from: string;
+    mail_transport: "smtp" | "sendmail";
+    smtp_host: string;
+    smtp_port: number;
+    smtp_secure: boolean;
+    smtp_user: string;
+    has_password: boolean;
+  };
+  envSummary: {
+    mail_from: string;
+    mail_transport: "smtp" | "sendmail";
+    smtp_host: string;
+    smtp_port: number;
+    smtp_secure: boolean;
+    smtp_user: string;
+  } | null;
+};
+
 export type AdminUsersListResponse = {
   admins: AdminUser[];
   currentAdminId: string;

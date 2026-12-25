@@ -1269,3 +1269,19 @@
   - Pengujian: `tests/unit/admin-and-seo-enhancements.test.ts` beserta verifikasi `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
 * **Impact:**
   - Seluruh alur pengelolaan panitia (duplikat acara berulang, koreksi salah klik kupon/presensi, pencarian konten, manajemen peran & reset sandi pengurus) serta halaman publik (berita terkait, tombol bagikan, rich schema Google) kini lengkap dan teruji.
+
+
+## [DONE] Pengaturan Email & SMTP Terenkripsi di Panel Admin + Uji Kirim Email Langsung
+
+* **Status:** Selesai (Production Ready)
+* **Feature:**
+  1. **Konfigurasi Email / SMTP dari Panel Admin (Tanpa SSH / Edit `.env` VPS):** `Super Admin` kini dapat mengatur akun Gmail (dengan preset 1-klik **Gmail SSL 465** dan **Gmail STARTTLS 587**) atau server SMTP lainnya langsung melalui **Panel Admin → Pengaturan**.
+  2. **Enkripsi Kata Sandi SMTP AES-256-GCM:** Kata sandi SMTP / Google App Password dienkripsi dengan AES-256-GCM (kunci turunan SHA-256 dari `ADMIN_SECRET_KEY`, IV acak 12-byte) di tabel `site_settings` (`smtp_pass_enc`), terisolasi dari *allowlist* publik `PUBLIC_SITE_SETTING_KEYS`, serta mendukung pembersihan spasi otomatis untuk App Password 4x4 huruf Gmail.
+  3. **Prioritas Otomatis & Zero-Restart:** Konfigurasi Panel Admin langsung aktif menimpa `.env` tanpa perlu restart PM2, tetap mendukung fallback ke `.env` bila pengaturan panel dihapus, dan mempertahankan sandi terenkripsi lama saat mengubah port/pengirim tanpa mengetik ulang sandi.
+  4. **Tombol Tes Kirim Email:** Endpoint `POST /api/admin/mail-settings/test` memverifikasi koneksi SMTP aktif dan mengirim email uji coba dengan pesan diagnostik ramah tanpa membocorkan kredensial internal.
+* **Technical Implementation:**
+  - Server & API: `server/utils/email/config.ts`, `server/utils/email/mailer.ts` (`isEmailConfigured` async, `verifyAndSendTestEmail`, `classifySmtpErrorMessage`), `server/api/admin/mail-settings.get.ts`, `server/api/admin/mail-settings.put.ts`, `server/api/admin/mail-settings.delete.ts`, `server/api/admin/mail-settings/test.post.ts`, serta pembaruan pemanggil `await isEmailConfigured()` di `server/api/admin/events/[id]/form.get.ts`, `server/api/admin/tickets/[ticketId]/resend-email.post.ts`, dan `server/utils/forms/public-submit.ts`.
+  - Shared & UI: `shared/types/admin.ts` (`AdminMailSettingsView`), `app/components/admin/FormPengaturanEmail.vue`, `app/pages/admin/pengaturan.vue`.
+  - Verifikasi Otomatis: Menambahkan `tests/unit/mail-settings.test.ts` beserta `npx nuxt prepare`, `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
+* **Impact:**
+  - Pengurus (`Super Admin`) dapat mengaktifkan dan menguji pengiriman email konfirmasi & E-Tiket Gmail langsung dari browser produksi tanpa perlu akses SSH ke VPS maupun menyentuh `.env`, sambil tetap menjaga keamanan penuh terhadap kebocoran kredensial di Git maupun API publik.

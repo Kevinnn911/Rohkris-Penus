@@ -4,43 +4,58 @@ import { existsSync } from "node:fs";
 
 import nodemailer, { type Transporter } from "nodemailer";
 
-import { getMailConfig, type MailConfig } from "~~/server/utils/env";
+import { resolveActiveMailConfig } from "~~/server/utils/email/config";
+import type { MailConfig } from "~~/server/utils/env";
 
 /**
  * Pengirim email (konfirmasi formulir internal & e-tiket).
  *
- * Mendukung dua transport karena banyak hosting memblokir koneksi
- * SMTP keluar:
- *   MAIL_TRANSPORT=smtp     -> akun email cPanel / layanan SMTP
- *   MAIL_TRANSPORT=sendmail -> /usr/sbin/sendmail milik hosting
- * Bila konfigurasi belum lengkap, isEmailConfigured() = false dan fitur
- * "kirim salinan jawaban" dinonaktifkan di builder.
+ * Sumber konfigurasi (otomatis):
+ *   1. Pengaturan SMTP terenkripsi dari Panel Admin (tabel `site_settings`)
+ *   2. Fallback variabel lingkungan `.env` (`MAIL_*` / `SMTP_*`)
+ *
+ * Mendukung dua transport:
+ *   MAIL_TRANSPORT=smtp     -> Gmail App Password / SMTP relay / cPanel
+ *   MAIL_TRANSPORT=sendmail -> /usr/sbin/sendmail milik server Linux
  */
 
 let cache: { kunci: string; transporter: Transporter } | null = null;
 
-export function isEmailConfigured(): boolean {
-  return getMailConfig() !== null;
+export function resetMailerTransporterCache(): void {
+  cache = null;
 }
 
-function transporter(): { transporter: Transporter; from: string; config: MailConfig } | null {
-  const config = getMailConfig();
+export async function isEmailConfigured(): Promise<boolean> {
+  const resolved = await resolveActiveMailConfig();
+  return resolved.config !== null;
+}
+
+function buildTransporter(config: MailConfig): Transporter {
+  return config.transport === "sendmail"
+    ? nodemailer.createTransport({ sendmail: true, newline: "unix", path: config.path })
+    : nodemailer.createTransport({
+        host: config.host,
+        port: config.port,
+        secure: config.secure,
+        auth: { user: config.user, pass: config.pass },
+        connectionTimeout: 15_000,
+        greetingTimeout: 15_000,
+        socketTimeout: 20_000,
+      });
+}
+
+async function getActiveTransporter(): Promise<{
+  transporter: Transporter;
+  from: string;
+  config: MailConfig;
+} | null> {
+  const resolved = await resolveActiveMailConfig();
+  const config = resolved.config;
   if (!config) return null;
+
   const kunci = JSON.stringify(config);
   if (!cache || cache.kunci !== kunci) {
-    const t =
-      config.transport === "sendmail"
-        ? nodemailer.createTransport({ sendmail: true, newline: "unix", path: config.path })
-        : nodemailer.createTransport({
-            host: config.host,
-            port: config.port,
-            secure: config.secure,
-            auth: { user: config.user, pass: config.pass },
-            connectionTimeout: 15_000,
-            greetingTimeout: 15_000,
-            socketTimeout: 20_000,
-          });
-    cache = { kunci, transporter: t };
+    cache = { kunci, transporter: buildTransporter(config) };
   }
   return { transporter: cache.transporter, from: config.from, config };
 }
@@ -61,7 +76,7 @@ export async function sendEmail(input: {
   replyTo?: string | null;
   attachments?: EmailAttachment[];
 }): Promise<boolean> {
-  const t = transporter();
+  const t = await getActiveTransporter();
   if (!t) return false;
   const mailPayload = {
     from: t.from,
@@ -91,9 +106,90 @@ export async function sendEmail(input: {
         await fallback.sendMail(mailPayload);
         return true;
       } catch (fallbackErr) {
-        console.error("Gagal mengirim email via fallback sendmail:", (fallbackErr as Error).message);
+        console.error(
+          "Gagal mengirim email via fallback sendmail:",
+          (fallbackErr as Error).message,
+        );
       }
     }
     return false;
+  }
+}
+
+export function classifySmtpErrorMessage(error: unknown): string {
+  const err = error as { code?: string; responseCode?: number; message?: string } | null;
+  const code = (err?.code ?? "").toUpperCase();
+  const responseCode = Number(err?.responseCode ?? 0);
+  const msg = (err?.message ?? "").toLowerCase();
+
+  if (code === "EAUTH" || responseCode === 535 || responseCode === 534 || msg.includes("invalid login")) {
+    return "Autentikasi SMTP ditolak. Periksa alamat email dan pastikan memakai App Password 16 huruf (bukan kata sandi login biasa).";
+  }
+  if (
+    code === "ETIMEDOUT" ||
+    code === "ECONNECTION" ||
+    code === "ECONNREFUSED" ||
+    code === "ESOCKET" ||
+    msg.includes("timed out")
+  ) {
+    return "Tidak dapat terhubung ke server/port SMTP. Jika memakai Gmail di port 465, coba ganti ke preset Gmail (STARTTLS 587) lalu simpan dan uji ulang.";
+  }
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") {
+    return "Host SMTP tidak ditemukan. Periksa kembali penulisan nama host SMTP.";
+  }
+  if (code === "EENVELOPE" || responseCode === 550 || responseCode === 553) {
+    return "Alamat pengirim (MAIL_FROM) atau penerima ditolak oleh server SMTP. Pastikan alamat pengirim sesuai dengan akun SMTP.";
+  }
+  return "Gagal mengirim email uji coba. Periksa host, port, SSL/TLS, dan App Password SMTP Anda.";
+}
+
+/**
+ * Memverifikasi koneksi SMTP aktif dan mengirim satu email uji coba ke alamat tujuan.
+ * Mengembalikan pesan diagnostik aman tanpa membocorkan kredensial internal.
+ */
+export async function verifyAndSendTestEmail(params: {
+  to: string;
+  siteName?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const active = await getActiveTransporter();
+  if (!active) {
+    return {
+      ok: false,
+      message: "Pengaturan email belum lengkap. Simpan konfigurasi SMTP terlebih dahulu.",
+    };
+  }
+
+  const labelSitus = params.siteName?.trim() || "Rohkris SMK Plus Pelita Nusantara";
+  const escapedLabelSitus = labelSitus
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+  try {
+    if (active.config.transport === "smtp") {
+      await active.transporter.verify();
+    }
+    await active.transporter.sendMail({
+      from: active.from,
+      to: params.to,
+      subject: `Tes Koneksi Email - ${labelSitus}`,
+      text:
+        `Halo!\n\nIni adalah email uji coba dari Panel Admin ${labelSitus}.\n` +
+        "Konfigurasi SMTP berhasil terhubung dan website siap mengirim email konfirmasi serta E-Tiket peserta secara otomatis.",
+      html:
+        `<p>Halo!</p>` +
+        `<p>Ini adalah email uji coba dari Panel Admin <strong>${escapedLabelSitus}</strong>.</p>` +
+        `<p>Konfigurasi SMTP berhasil terhubung dan website siap mengirim email konfirmasi serta E-Tiket peserta secara otomatis.</p>`,
+    });
+    return {
+      ok: true,
+      message: `Email uji coba berhasil terkirim ke ${params.to}. Periksa kotak masuk (atau folder Spam).`,
+    };
+  } catch (error) {
+    console.error("Tes koneksi SMTP gagal:", (error as Error).message);
+    return {
+      ok: false,
+      message: classifySmtpErrorMessage(error),
+    };
   }
 }

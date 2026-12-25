@@ -43,7 +43,7 @@ export default defineEventHandler(async (event) => {
     responseCount: Number(form?.response_count ?? 0),
     lockedIds,
     schoolUsage: Object.fromEntries(schoolUsageMap.entries()),
-    emailConfigured: isEmailConfigured(),
+    emailConfigured: await isEmailConfigured(),
     modeInternal: eventRow.registration_mode === "internal",
   };
 });

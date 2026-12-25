@@ -38,7 +38,7 @@ export default defineEventHandler(async (event) => {
 
   const ticketId = getRouterParam(event, "ticketId") ?? "";
 
-  if (!isEmailConfigured()) {
+  if (!(await isEmailConfigured())) {
     return { ok: false, message: "Pengiriman email belum dikonfigurasi pada server." };
   }
 

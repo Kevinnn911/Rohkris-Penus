@@ -645,7 +645,7 @@ export async function submitPublicForm(
       ? true
       : Boolean(form.ticket_enabled);
   const kirimEmail = Boolean(
-    Boolean(form.send_confirmation) && recipientEmail && isEmailConfigured(),
+    Boolean(form.send_confirmation) && recipientEmail && (await isEmailConfigured()),
   );
   const benefits = parseBenefitsConfig(form.ticket_benefits_config);
 
@@ -1147,7 +1147,7 @@ export async function updatePublicFormResponse(
     ? normalizeEmail(recipientEmailEdit)
     : response.email_norm;
   const kirimEmail = Boolean(
-    Boolean(form.send_confirmation) && recipientEmailEdit && isEmailConfigured(),
+    Boolean(form.send_confirmation) && recipientEmailEdit && (await isEmailConfigured()),
   );
 
   const resolvedParticipants = resolveSubmissionParticipants({
