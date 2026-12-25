@@ -1299,3 +1299,15 @@
   - Pengujian Otomatis: Memperbarui serta menambah pengujian di `tests/unit/forms-core.test.ts` untuk memastikan meta `light dark`, aturan `@media (prefers-color-scheme: dark)` & Outlook `[data-ogsb]`/`[data-ogsc]`, ketiadaan media query pemecah kolom (`@media (max-width`), ubin kalender WIB, dan tombol Google Calendar, lalu memverifikasi `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
 * **Impact:**
   - Email konfirmasi pendaftaran dan E-Tiket tampil jauh lebih profesional, terstruktur, dan nyaman dibaca baik pada tema terang maupun tema gelap otomatis sesuai pengaturan aplikasi email penerima, sekaligus memudahkan peserta menyimpan jadwal kegiatan langsung ke Google Calendar.
+
+
+## [DONE] Perbaikan Ikon Logo Header Email dari Karakter `+` ke Salib Geometris (`SiteLogoMark`)
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Penggantian ikon logo header email (`EMAIL_BRAND_MARK_HTML` & `buildEmailBrandHeaderHtml`) dari teks karakter `+` menjadi salib Latin geometris presisi (`12x18px`: lengan atas `5px`, palang `2px`, batang bawah `11px`) yang identik dengan proporsi `SiteLogoMark` website.
+* **Technical Implementation:**
+  - Menggambar salib menggunakan HTML `<table>` murni (`server/utils/forms/email-template.ts`) tanpa `<svg>` (agar tidak dihapus Gmail) dan tanpa karakter emoji Unicode, dilengkapi adaptasi warna gelap/terang melalui `.em-logo` dan `.em-logo-bar`.
+  - Menggunakan kembali `buildEmailBrandHeaderHtml` pada `server/utils/email/mailer.ts` (`verifyAndSendTestEmail`) agar header email uji SMTP konsisten 100% dengan email konfirmasi/E-Tiket.
+  - Menambahkan asersi regresi pada `tests/unit/forms-core.test.ts` untuk memastikan `.em-logo-bar` (`12x18`) terpasang dan karakter `+` tidak lagi muncul.
+* **Impact:**
+  - Ikon brand pada header email kini menampilkan salib Rohkris yang presisi, simetris, dan konsisten di Gmail, Apple Mail, maupun Outlook pada mode terang maupun gelap.

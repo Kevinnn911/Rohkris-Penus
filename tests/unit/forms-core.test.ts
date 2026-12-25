@@ -668,6 +668,9 @@ describe("email konfirmasi", () => {
     expect(html).not.toContain("Rincian Jawaban Formulir");
     expect(html).not.toContain("Ubah jawaban");
     expect(html).toContain("Terdaftar");
+    expect(html).toContain('class="em-logo-bar"');
+    expect(html).toContain('width="12" height="18"');
+    expect(html).not.toContain(">+<");
     expect(html).toContain("NOV");
     expect(html).toContain(">10<");
     expect(html).toContain("https://calendar.google.com/calendar/render?");

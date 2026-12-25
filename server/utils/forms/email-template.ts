@@ -102,7 +102,8 @@ export const EMAIL_ADAPTIVE_THEME_STYLE = `
     .em-ink { color: #f4f4f5 !important; }
     .em-body { color: #d4d4d8 !important; }
     .em-muted { color: #a1a1aa !important; }
-    .em-logo { background-color: #f6f06a !important; color: #0d0d0f !important; }
+    .em-logo { background-color: #f6f06a !important; border-color: #f6f06a !important; }
+    .em-logo-bar { background-color: #0d0d0f !important; }
     .em-pill { background-color: #f6f06a !important; color: #0d0d0f !important; }
     .em-cal-box { background-color: #151518 !important; border-color: #34343d !important; }
     .em-cal-head { background-color: #f6f06a !important; color: #0d0d0f !important; }
@@ -121,7 +122,8 @@ export const EMAIL_ADAPTIVE_THEME_STYLE = `
   [data-ogsb] .em-header { border-bottom-color: #27272c !important; }
   [data-ogsb] .em-surface { background-color: #1d1d22 !important; border-color: #2d2d35 !important; }
   [data-ogsb] .em-divider { border-color: #2c2c34 !important; }
-  [data-ogsb] .em-logo { background-color: #f6f06a !important; color: #0d0d0f !important; }
+  [data-ogsb] .em-logo { background-color: #f6f06a !important; border-color: #f6f06a !important; }
+  [data-ogsb] .em-logo-bar { background-color: #0d0d0f !important; }
   [data-ogsb] .em-pill { background-color: #f6f06a !important; color: #0d0d0f !important; }
   [data-ogsb] .em-cal-box { background-color: #151518 !important; border-color: #34343d !important; }
   [data-ogsb] .em-cal-head { background-color: #f6f06a !important; color: #0d0d0f !important; }
@@ -134,7 +136,6 @@ export const EMAIL_ADAPTIVE_THEME_STYLE = `
   [data-ogsc] .em-ink { color: #f4f4f5 !important; }
   [data-ogsc] .em-body { color: #d4d4d8 !important; }
   [data-ogsc] .em-muted { color: #a1a1aa !important; }
-  [data-ogsc] .em-logo { color: #0d0d0f !important; }
   [data-ogsc] .em-pill { color: #0d0d0f !important; }
   [data-ogsc] .em-cal-head { color: #0d0d0f !important; }
   [data-ogsc] .em-cal-day { color: #ffffff !important; }
@@ -144,6 +145,44 @@ export const EMAIL_ADAPTIVE_THEME_STYLE = `
   [data-ogsc] .em-wa-body { color: #dcfce7 !important; }
   [data-ogsc] .em-wa-btn { color: #052e16 !important; }
 `.trim();
+
+export const EMAIL_BRAND_MARK_HTML =
+  `<table role="presentation" width="32" height="32" cellpadding="0" cellspacing="0" border="0" class="em-logo" style="width:32px;height:32px;background-color:#0d0d0f;border:1px solid #27272c;border-radius:9px;border-collapse:separate">` +
+  `<tr><td align="center" valign="middle" style="padding:0;width:32px;height:32px;vertical-align:middle">` +
+  `<table role="presentation" width="12" height="18" cellpadding="0" cellspacing="0" border="0" style="width:12px;height:18px;table-layout:fixed;border-collapse:collapse;margin:0 auto">` +
+  `<tr>` +
+  `<td width="5" height="5" style="padding:0;width:5px;height:5px;font-size:0;line-height:0"><div style="width:5px;height:5px;overflow:hidden"></div></td>` +
+  `<td width="2" height="5" class="em-logo-bar" style="padding:0;width:2px;height:5px;background-color:#f6f06a;font-size:0;line-height:0"><div style="width:2px;height:5px;overflow:hidden"></div></td>` +
+  `<td width="5" height="5" style="padding:0;width:5px;height:5px;font-size:0;line-height:0"><div style="width:5px;height:5px;overflow:hidden"></div></td>` +
+  `</tr>` +
+  `<tr>` +
+  `<td colspan="3" width="12" height="2" class="em-logo-bar" style="padding:0;width:12px;height:2px;background-color:#f6f06a;font-size:0;line-height:0"><div style="width:12px;height:2px;overflow:hidden"></div></td>` +
+  `</tr>` +
+  `<tr>` +
+  `<td width="5" height="11" style="padding:0;width:5px;height:11px;font-size:0;line-height:0"><div style="width:5px;height:11px;overflow:hidden"></div></td>` +
+  `<td width="2" height="11" class="em-logo-bar" style="padding:0;width:2px;height:11px;background-color:#f6f06a;font-size:0;line-height:0"><div style="width:2px;height:11px;overflow:hidden"></div></td>` +
+  `<td width="5" height="11" style="padding:0;width:5px;height:11px;font-size:0;line-height:0"><div style="width:5px;height:11px;overflow:hidden"></div></td>` +
+  `</tr>` +
+  `</table>` +
+  `</td></tr></table>`;
+
+export function buildEmailBrandHeaderHtml(statusPillLabel: string): string {
+  return (
+    `<tr><td class="em-header" style="padding:18px 24px;border-bottom:1px solid #f0f0f2">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
+    `<td style="vertical-align:middle">` +
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
+    `<td style="vertical-align:middle;padding-right:10px">${EMAIL_BRAND_MARK_HTML}</td>` +
+    `<td class="em-ink" style="vertical-align:middle;font-size:15px;line-height:1;color:#0d0d0f;letter-spacing:-0.2px"><strong style="font-weight:700">Rohkris</strong><span style="font-weight:300">Pelita</span></td>` +
+    `</tr></table>` +
+    `</td>` +
+    `<td align="right" style="vertical-align:middle">` +
+    `<span class="em-pill" style="display:inline-block;background-color:#f6f06a;color:#0d0d0f;border-radius:999px;padding:4px 12px;font-size:11px;font-weight:700;letter-spacing:0.2px">${escapeHtml(statusPillLabel)}</span>` +
+    `</td>` +
+    `</tr></table>` +
+    `</td></tr>`
+  );
+}
 
 function formatBenefitChipLabel(b: TicketEmailBenefit): string {
   const qty = Math.max(1, Number(b.totalQty ?? 1));
@@ -508,18 +547,8 @@ export function buildConfirmationEmail(input: ConfirmationEmailInput): {
     `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">${escapeHtml(preheaderText)}</div>` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="em-bg" style="padding:24px 12px;background-color:#f3f3f1"><tr><td align="center">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="em-card" style="max-width:660px;width:100%;background-color:#ffffff;border:1px solid #e4e4e7;border-radius:22px;overflow:hidden;border-collapse:separate">` +
-    // Top Brand Header Bar (Gaya Luma)
-    `<tr><td class="em-header" style="padding:18px 24px;border-bottom:1px solid #f0f0f2">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>` +
-    `<td style="vertical-align:middle">` +
-    `<span class="em-logo" style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:8px;background-color:#0d0d0f;color:#f6f06a;font-size:17px;font-weight:700;vertical-align:middle">+</span>` +
-    `<span class="em-ink" style="margin-left:9px;font-size:15px;color:#0d0d0f;vertical-align:middle;letter-spacing:-0.2px"><strong style="font-weight:700">Rohkris</strong><span style="font-weight:300">Pelita</span></span>` +
-    `</td>` +
-    `<td align="right" style="vertical-align:middle">` +
-    `<span class="em-pill" style="display:inline-block;background-color:#f6f06a;color:#0d0d0f;border-radius:999px;padding:4px 12px;font-size:11px;font-weight:700;letter-spacing:0.2px">${escapeHtml(statusPillLabel)}</span>` +
-    `</td>` +
-    `</tr></table>` +
-    `</td></tr>` +
+    // Top Brand Header Bar (Gaya Luma dengan logo salib geometris)
+    buildEmailBrandHeaderHtml(statusPillLabel) +
     // Body utama
     `<tr><td style="padding:24px 24px 22px">` +
     `<div class="em-muted" style="font-size:12px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#6f6f78">${escapeHtml(judul)}</div>` +
