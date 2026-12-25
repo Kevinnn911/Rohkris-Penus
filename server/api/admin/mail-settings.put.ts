@@ -6,7 +6,7 @@ import { z } from "zod";
 import { gagal, pesanErrorDatabase, sukses } from "~~/server/utils/action-helpers";
 import { flattenZodFieldErrors } from "~~/server/utils/admin/content-payload";
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
-import { requireSuperAdminForApi } from "~~/server/utils/auth/guard";
+import { requireRolesForApi } from "~~/server/utils/auth/guard";
 import { saveMailConfigInDb } from "~~/server/utils/email/config";
 import { resetMailerTransporterCache } from "~~/server/utils/email/mailer";
 import { parseJsonOrFormBody, readBodyBoolean, readBodyString } from "~~/server/utils/http";
@@ -74,7 +74,7 @@ const mailSettingsSchema = z
 
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event);
-  const auth = await requireSuperAdminForApi(event);
+  const auth = await requireRolesForApi(event, "super_admin", "admin");
 
   const raw = await parseJsonOrFormBody<Record<string, unknown>>(event);
   const parsed = mailSettingsSchema.safeParse({

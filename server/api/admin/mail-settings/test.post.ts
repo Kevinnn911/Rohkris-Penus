@@ -6,7 +6,7 @@ import { z } from "zod";
 import { gagal } from "~~/server/utils/action-helpers";
 import { flattenZodFieldErrors } from "~~/server/utils/admin/content-payload";
 import { assertSameOrigin } from "~~/server/utils/auth/csrf";
-import { requireSuperAdminForApi } from "~~/server/utils/auth/guard";
+import { requireRolesForApi } from "~~/server/utils/auth/guard";
 import { getSiteSettings } from "~~/server/utils/data/public";
 import { verifyAndSendTestEmail } from "~~/server/utils/email/mailer";
 import { parseJsonOrFormBody, readBodyString } from "~~/server/utils/http";
@@ -17,7 +17,7 @@ const testEmailSchema = z.object({
 
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event);
-  await requireSuperAdminForApi(event);
+  await requireRolesForApi(event, "super_admin", "admin");
 
   const raw = await parseJsonOrFormBody<Record<string, unknown>>(event);
   const parsed = testEmailSchema.safeParse({

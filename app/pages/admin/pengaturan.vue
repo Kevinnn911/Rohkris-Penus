@@ -12,7 +12,10 @@ definePageMeta({
 
 const headers = useRequestHeaders(["cookie"]);
 const authState = useState<AdminAuthState | null>("admin-auth-state", () => null);
-const isSuperAdmin = computed(() => authState.value?.admin?.role === "super_admin");
+const canManageMail = computed(() => {
+  const role = authState.value?.admin?.role;
+  return role === "super_admin" || role === "admin";
+});
 
 const { data, error, refresh } = await useAsyncData<AdminSettingsResponse>(
   "admin-settings",
@@ -22,8 +25,11 @@ const { data, error, refresh } = await useAsyncData<AdminSettingsResponse>(
 const { data: mailData, refresh: refreshMail } = await useAsyncData<AdminMailSettingsView | null>(
   "admin-mail-settings",
   async () => {
-    if (!isSuperAdmin.value) return null;
+    if (!canManageMail.value) return null;
     return $fetch<AdminMailSettingsView>("/api/admin/mail-settings", { headers });
+  },
+  {
+    watch: [canManageMail],
   },
 );
 </script>
@@ -43,7 +49,7 @@ const { data: mailData, refresh: refreshMail } = await useAsyncData<AdminMailSet
     />
 
     <AdminFormPengaturanEmail
-      v-if="isSuperAdmin && mailData"
+      v-if="canManageMail && mailData"
       :mail-settings="mailData"
       :default-test-email="data.settings.contact_email || authState?.email || ''"
       @updated="refreshMail()"

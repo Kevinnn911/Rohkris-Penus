@@ -232,8 +232,8 @@ describe("resolveActiveMailConfig precedence & public key isolation", () => {
   });
 });
 
-describe("Super Admin mail settings API RBAC, CSRF, and save/test contracts", () => {
-  it("blocks non-super-admin roles and cross-origin requests across all mail-settings endpoints", async () => {
+describe("Admin/Super Admin mail settings API RBAC, CSRF, and save/test contracts", () => {
+  it("blocks editor role and cross-origin requests across all mail-settings endpoints", async () => {
     vi.mocked(envUtils.isDatabaseConfigured).mockReturnValue(true);
 
     // Cross-origin blocked on PUT/DELETE/POST
@@ -246,9 +246,9 @@ describe("Super Admin mail settings API RBAC, CSRF, and save/test contracts", ()
       ),
     ).rejects.toMatchObject({ statusCode: 403 });
 
-    // Admin (non-super-admin) blocked with 403 on GET, PUT, DELETE, POST /test
-    vi.mocked(sessionUtils.getSessionAdminId).mockResolvedValue("admin-admin");
-    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("admin"));
+    // Editor blocked with 403 on GET, PUT, DELETE, POST /test
+    vi.mocked(sessionUtils.getSessionAdminId).mockResolvedValue("admin-editor");
+    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("editor"));
     await expect(
       getMailSettingsHandler(createTestEvent("https://rohkris.id/api/admin/mail-settings")),
     ).rejects.toMatchObject({ statusCode: 403 });
@@ -263,7 +263,7 @@ describe("Super Admin mail settings API RBAC, CSRF, and save/test contracts", ()
       ),
     ).rejects.toMatchObject({ statusCode: 403 });
 
-    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("admin"));
+    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("editor"));
     await expect(
       testMailSettingsHandler(
         createTestEvent("https://rohkris.id/api/admin/mail-settings/test", {
@@ -274,13 +274,13 @@ describe("Super Admin mail settings API RBAC, CSRF, and save/test contracts", ()
     ).rejects.toMatchObject({ statusCode: 403 });
   });
 
-  it("allows super_admin to save encrypted SMTP config, preserve password on blank update, and send test email", async () => {
+  it("allows admin and super_admin to save encrypted SMTP config, preserve password on blank update, and send test email", async () => {
     vi.mocked(envUtils.isDatabaseConfigured).mockReturnValue(true);
     vi.mocked(envUtils.getAdminSecretKey).mockReturnValue("test-admin-secret-uuid-9999");
-    vi.mocked(sessionUtils.getSessionAdminId).mockResolvedValue("admin-super_admin");
+    vi.mocked(sessionUtils.getSessionAdminId).mockResolvedValue("admin-admin");
 
     const savedRows: Array<{ key: string; value: string }> = [];
-    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("super_admin"));
+    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("admin"));
     vi.mocked(dbUtils.query).mockResolvedValueOnce([]);
     vi.mocked(dbUtils.transaction).mockImplementationOnce(async (fn) => {
       const tx: dbUtils.TxConnection = {

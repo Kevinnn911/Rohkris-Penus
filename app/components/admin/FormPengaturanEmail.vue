@@ -192,7 +192,7 @@ async function handleTestEmail() {
   <section aria-label="Pengaturan Email dan Uji Kirim" class="space-y-6">
     <form class="space-y-6" @submit.prevent="handleSave">
       <AdminFieldGroup
-        judul="Pengaturan Email &amp; SMTP (Khusus Super Admin)"
+        judul="Pengaturan Email &amp; SMTP"
         deskripsi="Atur akun Gmail atau server SMTP langsung dari panel ini tanpa perlu mengedit .env di VPS. Kata sandi SMTP disimpan terenkripsi AES-256-GCM."
         ikon="mail"
       >

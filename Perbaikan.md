@@ -570,3 +570,14 @@
   3. Menambahkan kueri `getRelatedNews` pada `server/utils/data/public.ts`, menghubungkannya di `berita/[slug].get.ts`, dan menampilkan tombol **Bagikan** serta kartu **Berita Lainnya** di `app/pages/berita/[slug].vue`.
   4. Menerapkan `parseAdminFetchError` secara seragam di seluruh aksi/form admin, menyembunyikan tombol hapus kegiatan bagi peran `Editor`, serta menambahkan `<AdminKosongAdmin>` pada `scan.vue`.
 * **Target Deadline:** Selesai (2026-12-21)
+
+
+## [P2] Bagian Pengaturan Email & SMTP Tidak Tampil bagi Peran `Admin` pada Halaman Pengaturan Situs
+
+* **Priority:** P2 (MEDIUM)
+* **Location:** `app/pages/admin/pengaturan.vue`, `app/components/admin/FormPengaturanEmail.vue`, `server/api/admin/mail-settings.get.ts`, `server/api/admin/mail-settings.put.ts`, `server/api/admin/mail-settings.delete.ts`, `server/api/admin/mail-settings/test.post.ts`
+* **Severity:** Medium (RBAC Consistency / Admin UX)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:** Halaman `Pengaturan Situs` (`settings.put.ts` & menu sidebar `admin.vue`) dapat diakses oleh peran `super_admin` dan `admin`, namun bagian `Pengaturan Email & SMTP` sebelumnya dibatasi hanya untuk `super_admin`, sehingga akun berperan `admin` melihat keterangan konfigurasi email pada judul halaman tetapi formulir SMTP-nya tersembunyi.
+* **Solution:** Menyelaraskan izin endpoint `mail-settings` (`GET`/`PUT`/`DELETE`/`POST /test`) dan tampilan `AdminFormPengaturanEmail` pada `app/pages/admin/pengaturan.vue` untuk mengizinkan peran `super_admin` dan `admin` (tetap memblokir peran `editor` dengan HTTP 403), serta memperbarui pengujian di `tests/unit/mail-settings.test.ts`.
+* **Target Deadline:** Selesai (2026-12-25)
