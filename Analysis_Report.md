@@ -1285,3 +1285,17 @@
   - Verifikasi Otomatis: Menambahkan `tests/unit/mail-settings.test.ts` beserta `npx nuxt prepare`, `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
 * **Impact:**
   - Pengurus (`Super Admin`) dapat mengaktifkan dan menguji pengiriman email konfirmasi & E-Tiket Gmail langsung dari browser produksi tanpa perlu akses SSH ke VPS maupun menyentuh `.env`, sambil tetap menjaga keamanan penuh terhadap kebocoran kredensial di Git maupun API publik.
+
+
+## [DONE] Desain Ulang Email Konfirmasi & E-Tiket Gaya Modern Minimalis (Luma) dengan Mode Gelap/Terang Adaptif
+
+* **Status:** Selesai (Production Ready)
+* **Feature:**
+  1. **Tata Letak Modern Minimalis (Gaya Luma):** Memperbarui email konfirmasi pendaftaran, E-Tiket PNG (`cid:`), dan email uji coba SMTP agar menampilkan bilah merek `RohkrisPelita` + pill status (`Terdaftar` / `Diterima` / `Diperbarui` / `Terhubung`), blok ringkasan kegiatan dengan ubin kalender mini WIB (bulan & tanggal), kartu E-Tiket berbingkai rapi, tombol CTA utama unduh PNG & tombol sekunder **Tambah ke Google Calendar**, serta kartu undangan WhatsApp yang terstruktur.
+  2. **Adaptasi Otomatis Mode Gelap & Mode Terang:** Menghapus paksaan `color-scheme: light only` dan menggantinya dengan `color-scheme: light dark`, `supported-color-schemes: light dark`, aturan `@media (prefers-color-scheme: dark)` untuk Apple Mail/iOS/macOS/Thunderbird/Spark/Proton, serta override Outlook `[data-ogsb]` & `[data-ogsc]` sekaligus menjaga struktur satu kolom seragam tanpa `@media (max-width: ...)` sehingga Gmail Mobile dan desktop mengikuti tema perangkat pengguna secara natural.
+  3. **Aksi Kalender Langsung dari Email:** Menambahkan tautan `Tambah ke Google Calendar` (menggunakan `buildGoogleCalendarUrl`) pada versi HTML maupun teks polos email konfirmasi bertiket dan non-tiket.
+* **Technical Implementation:**
+  - Template & Mailer: `server/utils/forms/email-template.ts` (`EMAIL_ADAPTIVE_THEME_STYLE`, `extractCalendarBadgeParts`, `buildConfirmationEmail`) dan `server/utils/email/mailer.ts` (`verifyAndSendTestEmail` menggunakan ulang `EMAIL_ADAPTIVE_THEME_STYLE` dan `escapeHtml`).
+  - Pengujian Otomatis: Memperbarui serta menambah pengujian di `tests/unit/forms-core.test.ts` untuk memastikan meta `light dark`, aturan `@media (prefers-color-scheme: dark)` & Outlook `[data-ogsb]`/`[data-ogsc]`, ketiadaan media query pemecah kolom (`@media (max-width`), ubin kalender WIB, dan tombol Google Calendar, lalu memverifikasi `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
+* **Impact:**
+  - Email konfirmasi pendaftaran dan E-Tiket tampil jauh lebih profesional, terstruktur, dan nyaman dibaca baik pada tema terang maupun tema gelap otomatis sesuai pengaturan aplikasi email penerima, sekaligus memudahkan peserta menyimpan jadwal kegiatan langsung ke Google Calendar.

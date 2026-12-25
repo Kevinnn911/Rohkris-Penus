@@ -6,6 +6,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 
 import { resolveActiveMailConfig } from "~~/server/utils/email/config";
 import type { MailConfig } from "~~/server/utils/env";
+import { EMAIL_ADAPTIVE_THEME_STYLE, escapeHtml } from "~~/server/utils/forms/email-template";
 
 /**
  * Pengirim email (konfirmasi formulir internal & e-tiket).
@@ -160,15 +161,39 @@ export async function verifyAndSendTestEmail(params: {
   }
 
   const labelSitus = params.siteName?.trim() || "Rohkris SMK Plus Pelita Nusantara";
-  const escapedLabelSitus = labelSitus
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  const escapedLabelSitus = escapeHtml(labelSitus);
   try {
     if (active.config.transport === "smtp") {
       await active.transporter.verify();
     }
+    const testHtml =
+      `<!doctype html><html lang="id"><head>` +
+      `<meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />` +
+      `<meta name="color-scheme" content="light dark" /><meta name="supported-color-schemes" content="light dark" />` +
+      `<style>${EMAIL_ADAPTIVE_THEME_STYLE}</style></head>` +
+      `<body class="em-bg" style="margin:0;padding:0;background-color:#f3f3f1;color:#0d0d0f;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">` +
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="em-bg" style="padding:24px 12px;background-color:#f3f3f1"><tr><td align="center">` +
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="em-card" style="max-width:560px;width:100%;background-color:#ffffff;border:1px solid #e4e4e7;border-radius:20px;overflow:hidden;border-collapse:separate">` +
+      `<tr><td class="em-header" style="padding:18px 24px;border-bottom:1px solid #f0f0f2">` +
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>` +
+      `<td style="vertical-align:middle">` +
+      `<span class="em-logo" style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:8px;background-color:#0d0d0f;color:#f6f06a;font-size:17px;font-weight:700;vertical-align:middle">+</span>` +
+      `<span class="em-ink" style="margin-left:9px;font-size:15px;color:#0d0d0f;vertical-align:middle"><strong>Rohkris</strong><span style="font-weight:300">Pelita</span></span>` +
+      `</td>` +
+      `<td align="right" style="vertical-align:middle">` +
+      `<span class="em-pill" style="display:inline-block;background-color:#f6f06a;color:#0d0d0f;border-radius:999px;padding:4px 12px;font-size:11px;font-weight:700;letter-spacing:0.2px">Terhubung</span>` +
+      `</td>` +
+      `</tr></table>` +
+      `</td></tr>` +
+      `<tr><td style="padding:24px">` +
+      `<div class="em-muted" style="font-size:12px;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#6f6f78">Verifikasi SMTP</div>` +
+      `<h1 class="em-ink" style="margin:6px 0 12px;font-size:21px;font-weight:700;color:#0d0d0f">Koneksi Email Berhasil</h1>` +
+      `<p class="em-body" style="margin:0 0 12px;font-size:14.5px;line-height:1.65;color:#27272c">Halo! Ini adalah email uji coba dari Panel Admin <strong class="em-ink" style="color:#0d0d0f">${escapedLabelSitus}</strong>.</p>` +
+      `<p class="em-body" style="margin:0;font-size:14.5px;line-height:1.65;color:#27272c">Konfigurasi SMTP berhasil terhubung dan website siap mengirim email konfirmasi serta E-Tiket peserta secara otomatis.</p>` +
+      `</td></tr>` +
+      `<tr><td class="em-footer" style="padding:14px 24px;border-top:1px solid #f0f0f2;background-color:#fafaf9;text-align:center;font-size:12px;color:#6f6f78">${escapedLabelSitus}</td></tr>` +
+      `</table></td></tr></table></body></html>`;
+
     await active.transporter.sendMail({
       from: active.from,
       to: params.to,
@@ -176,10 +201,7 @@ export async function verifyAndSendTestEmail(params: {
       text:
         `Halo!\n\nIni adalah email uji coba dari Panel Admin ${labelSitus}.\n` +
         "Konfigurasi SMTP berhasil terhubung dan website siap mengirim email konfirmasi serta E-Tiket peserta secara otomatis.",
-      html:
-        `<p>Halo!</p>` +
-        `<p>Ini adalah email uji coba dari Panel Admin <strong>${escapedLabelSitus}</strong>.</p>` +
-        `<p>Konfigurasi SMTP berhasil terhubung dan website siap mengirim email konfirmasi serta E-Tiket peserta secara otomatis.</p>`,
+      html: testHtml,
     });
     return {
       ok: true,

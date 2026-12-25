@@ -657,18 +657,56 @@ describe("email konfirmasi", () => {
       whatsappInvite: invite,
     });
 
-    expect(html).toContain('<meta name="color-scheme" content="light only" />');
-    expect(html).not.toContain("@media");
+    expect(html).toContain('<meta name="color-scheme" content="light dark" />');
+    expect(html).toContain('<meta name="supported-color-schemes" content="light dark" />');
+    expect(html).toContain("@media (prefers-color-scheme: dark)");
+    expect(html).toContain("[data-ogsb] .em-card");
+    expect(html).toContain("[data-ogsc] .em-ink");
+    expect(html).not.toContain("@media (max-width");
     expect(html).not.toContain("ticket-main-col");
     expect(html).not.toContain("ticket-stub-col");
     expect(html).not.toContain("Rincian Jawaban Formulir");
     expect(html).not.toContain("Ubah jawaban");
+    expect(html).toContain("Terdaftar");
+    expect(html).toContain("NOV");
+    expect(html).toContain(">10<");
+    expect(html).toContain("https://calendar.google.com/calendar/render?");
+    expect(html).toContain("Tambah ke Google Calendar");
     expect(html).toContain('src="cid:e-tiket-card-1"');
     expect(html).toContain("Sampai jumpa tepat waktu di Aula Sekolah.");
     expect(html).toContain("Buka &amp; Unduh E-Tiket PNG Resolusi Penuh");
     expect(html).toContain("Ikuti Saluran WhatsApp");
     expect(text).toContain("3x Kupon Konsumsi");
+    expect(text).toContain("https://calendar.google.com/calendar/render?");
     expect(text).toContain("https://whatsapp.com/channel/0029VaRohkrisTest");
+  });
+
+  it("merender mode gelap adaptif, badge kalender WIB, dan status Diperbarui pada email non-tiket", () => {
+    const { html, text, subject } = buildConfirmationEmail({
+      siteName: "Rohkris SMK Plus Pelita Nusantara",
+      eventTitle: "Retreat Pemuda 2027",
+      eventDate: "15 Jan 2027 - 17 Jan 2027",
+      startAt: "2027-01-15T01:00:00.000Z",
+      endAt: "2027-01-17T08:00:00.000Z",
+      eventLocation: "Villa Puncak Bogor",
+      definition: contoh(),
+      answers: { qnama00001: "Sinta" },
+      edited: true,
+      editUrl: "https://rohkrissmkpluspnb.biz.id/kegiatan/retreat/daftar/ubah/tok123",
+    });
+
+    expect(subject).toBe("Jawaban Anda telah diperbarui: Retreat Pemuda 2027");
+    expect(html).toContain('<meta name="color-scheme" content="light dark" />');
+    expect(html).toContain("@media (prefers-color-scheme: dark)");
+    expect(html).not.toContain("@media (max-width");
+    expect(html).toContain("Diperbarui");
+    expect(html).toContain("JAN");
+    expect(html).toContain(">15<");
+    expect(html).toContain("https://calendar.google.com/calendar/render?");
+    expect(html).toContain("Tambah ke Google Calendar");
+    expect(html).toContain("Rincian Jawaban Formulir:");
+    expect(html).toContain("Ubah jawaban");
+    expect(text).toContain("Kalender: https://calendar.google.com/calendar/render?");
   });
 
   it("merender seluruh kartu e-tiket PNG secara berurutan pada mode kolektif per_participant", () => {
