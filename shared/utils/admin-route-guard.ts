@@ -46,7 +46,11 @@ export function resolveAdminRouteDecision(input: {
     return "redirect_login";
   }
 
-  if (input.requireSuperAdmin && input.adminRole !== "super_admin") {
+  if (
+    input.requireSuperAdmin &&
+    input.adminRole !== "super_admin" &&
+    input.adminRole !== "admin"
+  ) {
     return "redirect_forbidden";
   }
 

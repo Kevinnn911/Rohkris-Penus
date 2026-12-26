@@ -1311,3 +1311,15 @@
   - Menambahkan asersi regresi pada `tests/unit/forms-core.test.ts` untuk memastikan `.em-logo-bar` (`12x18`) terpasang dan karakter `+` tidak lagi muncul.
 * **Impact:**
   - Ikon brand pada header email kini menampilkan salib Rohkris yang presisi, simetris, dan konsisten di Gmail, Apple Mail, maupun Outlook pada mode terang maupun gelap.
+
+
+## [DONE] Penyetaraan Hak Akses Penuh Peran Admin dan Super Admin
+
+* **Status:** Selesai (Production Ready)
+* **Feature:** Menyetarakan seluruh hak akses antara peran `admin` dan `super_admin` sehingga keduanya memiliki akses penuh terhadap seluruh fitur panel admin termasuk menu **Kelola Admin** (`/admin/akses`) dan seluruh endpoint manajemen akun pengurus (`server/api/admin/admins/*`), sementara peran `editor` tetap dibatasi.
+* **Technical Implementation:**
+  - Server Guard & Transaksi: Memperbarui `requireSuperAdminForApi` (`server/utils/auth/guard.ts`) untuk menerima `"super_admin"` dan `"admin"`, serta memperbarui pengaman akun terakhir pada `updateAdminWithGuard` (`server/utils/admin/content-payload.ts`) agar melindungi akun aktif terakhir yang memiliki peran penuh (`role IN ('super_admin', 'admin')`).
+  - Route Guard & UI Panel Admin: Memperbarui `resolveAdminRouteDecision` (`shared/utils/admin-route-guard.ts`), sidebar menu `app/layouts/admin.vue` (menampilkan **Kelola Admin** untuk `admin` dan `super_admin`), serta salinan label peran dan deskripsi pada `app/pages/admin/akses.vue`, `app/components/admin/FormTambahAdmin.vue`, `server/api/admin/admins/[id]/role.patch.ts`, dan `server/api/admin/admins/[id]/status.patch.ts`.
+  - Pengujian Otomatis: Memperbarui `tests/unit/nuxt-ssr-shell.test.ts`, `tests/unit/nuxt-api-contracts.test.ts`, dan `tests/unit/admin-and-seo-enhancements.test.ts` serta memverifikasi `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
+* **Impact:**
+  - Pengurus dengan akun berstatus `Admin` maupun `Super Admin` kini memiliki hak akses penuh yang setara tanpa hambatan antar-menu (termasuk Kelola Admin, reset sandi pengurus lain, dan pengaturan SMTP), sementara akun `Editor` tetap terisolasi dengan aman.

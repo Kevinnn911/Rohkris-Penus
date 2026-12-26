@@ -70,9 +70,9 @@ export async function requireRolesForApi(
   return context;
 }
 
-/** Wajib super admin untuk pengelolaan daftar admin dan role. */
+/** Wajib akses penuh (Admin atau Super Admin) untuk pengelolaan daftar admin dan role. */
 export async function requireSuperAdminForApi(event: H3Event): Promise<AdminContext> {
-  return requireRolesForApi(event, "super_admin");
+  return requireRolesForApi(event, "super_admin", "admin");
 }
 
 /** Benar bila role termasuk yang diizinkan. */

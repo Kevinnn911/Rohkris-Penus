@@ -20,7 +20,7 @@ const resetSandiSchema = z.object({
 });
 
 /**
- * Mengatur ulang kata sandi akun admin lain oleh Super Admin.
+ * Mengatur ulang kata sandi akun pengurus lain oleh Admin atau Super Admin.
  * Langsung memutus seluruh sesi aktif milik akun target agar harus masuk ulang
  * menggunakan kata sandi baru.
  */

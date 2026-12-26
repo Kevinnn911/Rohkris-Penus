@@ -58,7 +58,8 @@ const jumlahAktif = computed(() => daftarAdmin.value.filter((admin) => admin.is_
           Kelola Admin
         </h1>
         <p class="mt-3 text-base leading-relaxed text-navy-600 sm:text-lg">
-          Hanya Super Admin yang dapat menambah, menonaktifkan, atau mengubah peran admin.
+          Admin dan Super Admin memiliki hak akses penuh yang setara untuk menambah, menonaktifkan,
+          mereset sandi, maupun mengubah peran pengurus.
         </p>
       </div>
       <p class="inline-flex min-h-11 items-center gap-2.5 rounded-full bg-white py-1.5 pl-1.5 pr-4 text-sm text-navy-600 ring-1 ring-inset ring-navy-200">
@@ -112,7 +113,7 @@ const jumlahAktif = computed(() => daftarAdmin.value.filter((admin) => admin.is_
                   <span
                     aria-hidden="true"
                     :class="
-                      admin.role === 'super_admin'
+                      admin.role === 'super_admin' || admin.role === 'admin'
                         ? 'grid size-10 shrink-0 place-items-center rounded-full bg-navy-950 text-xs font-semibold text-white'
                         : 'grid size-10 shrink-0 place-items-center rounded-full bg-navy-100 text-xs font-bold text-navy-800'
                     "
@@ -136,7 +137,10 @@ const jumlahAktif = computed(() => daftarAdmin.value.filter((admin) => admin.is_
                 </div>
               </td>
               <td class="whitespace-nowrap px-4 py-3.5">
-                <UiBadge :tone="admin.role === 'super_admin' ? 'gold' : 'neutral'" class="whitespace-nowrap">
+                <UiBadge
+                  :tone="admin.role === 'super_admin' || admin.role === 'admin' ? 'gold' : 'neutral'"
+                  class="whitespace-nowrap"
+                >
                   {{ ROLE_LABEL[admin.role] }}
                 </UiBadge>
               </td>

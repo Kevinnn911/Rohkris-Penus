@@ -281,13 +281,13 @@ describe("Benefit undo endpoint RBAC contract", () => {
   });
 });
 
-describe("Super Admin password reset endpoint contract", () => {
-  it("enforces super_admin role, blocks self-reset & short password, updates hash & revokes sessions", async () => {
+describe("Admin & Super Admin password reset endpoint contract", () => {
+  it("blocks editor with 403, allows admin and super_admin, blocks self-reset & updates hash + revokes sessions", async () => {
     vi.mocked(envUtils.isDatabaseConfigured).mockReturnValue(true);
 
-    // Non-super-admin blocked with 403
-    vi.mocked(sessionUtils.getSessionAdminId).mockResolvedValue("admin-admin");
-    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("admin"));
+    // Editor blocked with 403
+    vi.mocked(sessionUtils.getSessionAdminId).mockResolvedValue("admin-editor");
+    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("editor", "admin-editor"));
     await expect(
       resetAdminPasswordHandler(
         createTestEvent("https://rohkris.id/api/admin/admins/target-1/password", {
@@ -298,11 +298,11 @@ describe("Super Admin password reset endpoint contract", () => {
       ),
     ).rejects.toMatchObject({ statusCode: 403 });
 
-    // Super admin cannot reset own password via this endpoint
-    vi.mocked(sessionUtils.getSessionAdminId).mockResolvedValue("admin-super");
-    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("super_admin", "admin-super"));
+    // Admin cannot reset own password via this endpoint
+    vi.mocked(sessionUtils.getSessionAdminId).mockResolvedValue("admin-utama");
+    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("admin", "admin-utama"));
     const selfRes = await resetAdminPasswordHandler(
-      createTestEvent("https://rohkris.id/api/admin/admins/admin-super/password", {
+      createTestEvent("https://rohkris.id/api/admin/admins/admin-utama/password", {
         method: "PATCH",
         headers: {
           host: "rohkris.id",
@@ -310,14 +310,14 @@ describe("Super Admin password reset endpoint contract", () => {
           "content-type": "application/json",
         },
         body: JSON.stringify({ password: "new-password-1234" }),
-        params: { id: "admin-super" },
+        params: { id: "admin-utama" },
       }),
     );
     expect(selfRes.ok).toBe(false);
 
-    // Valid reset updates hash and revokes target's sessions
+    // Valid reset by Admin updates hash and revokes target's sessions
     vi.mocked(dbUtils.queryOne)
-      .mockResolvedValueOnce(makeMockAdmin("super_admin", "admin-super"))
+      .mockResolvedValueOnce(makeMockAdmin("admin", "admin-utama"))
       .mockResolvedValueOnce({ id: "target-1", display_name: "Pengurus Editor" });
     vi.mocked(dbUtils.execute).mockResolvedValueOnce(1);
 

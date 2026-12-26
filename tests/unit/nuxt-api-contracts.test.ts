@@ -217,35 +217,35 @@ describe("API auth guards & CSRF contracts", () => {
     expect(caught?.statusCode).toBe(401);
   });
 
-  it("requireSuperAdminForApi throws 403 when admin role is editor or admin, and allows super_admin", async () => {
+  it("requireSuperAdminForApi throws 403 for editor, and allows both admin and super_admin", async () => {
     vi.mocked(envUtils.isDatabaseConfigured).mockReturnValue(true);
     vi.mocked(sessionUtils.getSessionAdminId).mockResolvedValue("admin-session-1");
 
-    for (const deniedRole of ["editor", "admin"] as const) {
-      vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin(deniedRole));
-      const event = createTestEvent("https://rohkris.id/api/admin/admins", {
-        method: "POST",
-        headers: { host: "rohkris.id", origin: "https://rohkris.id" },
-      });
+    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("editor"));
+    const deniedEvent = createTestEvent("https://rohkris.id/api/admin/admins", {
+      method: "POST",
+      headers: { host: "rohkris.id", origin: "https://rohkris.id" },
+    });
 
-      let caught: { statusCode?: number; statusMessage?: string } | null = null;
-      try {
-        await requireSuperAdminForApi(event);
-      } catch (error) {
-        caught = error as { statusCode?: number; statusMessage?: string };
-      }
-
-      expect(caught).not.toBeNull();
-      expect(caught?.statusCode).toBe(403);
+    let caught: { statusCode?: number; statusMessage?: string } | null = null;
+    try {
+      await requireSuperAdminForApi(deniedEvent);
+    } catch (error) {
+      caught = error as { statusCode?: number; statusMessage?: string };
     }
 
-    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("super_admin"));
-    const allowedEvent = createTestEvent("https://rohkris.id/api/admin/admins", {
-      method: "GET",
-      headers: { host: "rohkris.id" },
-    });
-    const ctx = await requireSuperAdminForApi(allowedEvent);
-    expect(ctx.admin.role).toBe("super_admin");
+    expect(caught).not.toBeNull();
+    expect(caught?.statusCode).toBe(403);
+
+    for (const allowedRole of ["admin", "super_admin"] as const) {
+      vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin(allowedRole));
+      const allowedEvent = createTestEvent("https://rohkris.id/api/admin/admins", {
+        method: "GET",
+        headers: { host: "rohkris.id" },
+      });
+      const ctx = await requireSuperAdminForApi(allowedEvent);
+      expect(ctx.admin.role).toBe(allowedRole);
+    }
   });
 
   it("cross-origin Origin on mutating admin request triggers 403 via assertSameOrigin", () => {
@@ -294,6 +294,12 @@ describe("Endpoint handler smoke contracts", () => {
     await expect(
       adminsIndexHandler(createTestEvent("https://rohkris.id/api/admin/admins")),
     ).rejects.toMatchObject({ statusCode: 403 });
+
+    vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("admin"));
+    vi.mocked(dbUtils.query).mockResolvedValueOnce([makeMockAdmin("admin")]);
+    const adminRes = await adminsIndexHandler(createTestEvent("https://rohkris.id/api/admin/admins"));
+    expect(adminRes.currentAdminId).toBe("admin-admin");
+    expect(adminRes.admins).toHaveLength(1);
 
     vi.mocked(dbUtils.queryOne).mockResolvedValueOnce(makeMockAdmin("super_admin"));
     vi.mocked(dbUtils.query).mockResolvedValueOnce([makeMockAdmin("super_admin")]);

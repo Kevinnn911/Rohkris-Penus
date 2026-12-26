@@ -9,9 +9,9 @@ const emit = defineEmits<{
 }>();
 
 const ROLE_OPTIONS = [
-  { value: "admin", label: "Admin \u2014 kelola semua konten" },
-  { value: "editor", label: "Editor \u2014 kelola konten" },
-  { value: "super_admin", label: "Super Admin \u2014 termasuk kelola admin" },
+  { value: "admin", label: "Admin \u2014 akses penuh termasuk kelola admin" },
+  { value: "super_admin", label: "Super Admin \u2014 akses penuh setara Admin" },
+  { value: "editor", label: "Editor \u2014 kelola konten & scan hari-H" },
 ] as const;
 
 const form = reactive({

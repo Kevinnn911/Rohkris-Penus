@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
     const msg = (error as Error).message;
     if (msg === LAST_SUPER_ADMIN_ERR) {
       return gagal(
-        "Tidak dapat menurunkan peran super admin terakhir. Tunjuk super admin lain terlebih dahulu.",
+        "Tidak dapat menurunkan peran admin penuh terakhir. Tunjuk Admin atau Super Admin aktif lain terlebih dahulu.",
       );
     }
     if (msg === ADMIN_NOT_FOUND_ERR) {

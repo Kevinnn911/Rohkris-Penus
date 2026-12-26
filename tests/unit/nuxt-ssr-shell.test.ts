@@ -50,14 +50,14 @@ describe("resolveAdminRouteDecision pure route-guard helper", () => {
       ).toBe("redirect_login");
     });
 
-    it("returns redirect_forbidden when requireSuperAdmin is true and role is not super_admin", () => {
+    it("returns redirect_forbidden when requireSuperAdmin is true and role is editor, while allowing admin and super_admin", () => {
       expect(
         resolveAdminRouteDecision({
           hasGate: true,
           adminRole: "admin",
           requireSuperAdmin: true,
         }),
-      ).toBe("redirect_forbidden");
+      ).toBe("allow");
 
       expect(
         resolveAdminRouteDecision({

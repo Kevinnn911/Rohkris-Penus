@@ -146,16 +146,17 @@ export async function updateAdminWithGuard(
       throw new Error(ADMIN_NOT_FOUND_ERR);
     }
 
-    const superAktif = await conn.query<{ id: string }>(
-      "SELECT id FROM admin_users WHERE role = 'super_admin' AND is_active = 1 FOR UPDATE",
+    const adminPenuhAktif = await conn.query<{ id: string }>(
+      "SELECT id FROM admin_users WHERE role IN ('super_admin', 'admin') AND is_active = 1 FOR UPDATE",
     );
-    const daftarSuper = superAktif.map((row) => row.id);
+    const daftarAdminPenuh = adminPenuhAktif.map((row) => row.id);
 
-    const kehilanganSuper =
-      daftarSuper.includes(id) &&
-      (kolom.is_active === false || (kolom.role !== undefined && kolom.role !== "super_admin"));
+    const kehilanganAksesPenuh =
+      daftarAdminPenuh.includes(id) &&
+      (kolom.is_active === false ||
+        (kolom.role !== undefined && kolom.role !== "super_admin" && kolom.role !== "admin"));
 
-    if (kehilanganSuper && daftarSuper.length <= 1) {
+    if (kehilanganAksesPenuh && daftarAdminPenuh.length <= 1) {
       throw new Error(LAST_SUPER_ADMIN_ERR);
     }
 
