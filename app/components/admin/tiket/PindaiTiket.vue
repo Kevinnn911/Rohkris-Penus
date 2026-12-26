@@ -4,6 +4,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 
 import type { TicketScanResult } from "#shared/types/tiket";
 import { cn } from "#shared/utils/cn";
+import { TIMEZONE } from "#shared/utils/date";
 import { toWhatsappChatUrl } from "#shared/utils/forms/collective";
 
 type ScanHistoryItem = {
@@ -104,6 +105,7 @@ watch(scanResult, (val) => {
 
 function formatJamDetik(date: Date): string {
   return date.toLocaleTimeString("id-ID", {
+    timeZone: TIMEZONE,
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
@@ -112,6 +114,7 @@ function formatJamDetik(date: Date): string {
 
 function formatJamMenit(iso: string): string {
   return new Date(iso).toLocaleTimeString("id-ID", {
+    timeZone: TIMEZONE,
     hour: "2-digit",
     minute: "2-digit",
   });

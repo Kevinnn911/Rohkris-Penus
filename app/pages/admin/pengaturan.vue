@@ -8,6 +8,7 @@ import type { AdminAuthState } from "#shared/utils/admin-route-guard";
 definePageMeta({
   layout: "admin",
   middleware: ["admin-auth"],
+  requireSuperAdmin: true,
 });
 
 const headers = useRequestHeaders(["cookie"]);

@@ -83,7 +83,7 @@ const labelPeran = computed(() => {
         </dl>
 
         <p class="mt-6 rounded-2xl bg-ivory-100 px-4 py-3 text-xs leading-relaxed text-navy-600">
-          Jika lupa kata sandi, hubungi Super Admin atau jalankan perintah
+          Jika lupa kata sandi, hubungi Admin atau Super Admin lain, atau jalankan perintah
           <code class="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-navy-900">
             npm run admin:buat
           </code>

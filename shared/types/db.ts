@@ -288,4 +288,6 @@ export type TicketWithBenefits = EventTicketRow & {
   attendee_phone?: string | null;
   attendee_org?: string | null;
   public_ticket_url?: string | null;
+  email_status?: FormEmailStatus | null;
+  email_sent_at?: string | null;
 };

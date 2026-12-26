@@ -1323,3 +1323,18 @@
   - Pengujian Otomatis: Memperbarui `tests/unit/nuxt-ssr-shell.test.ts`, `tests/unit/nuxt-api-contracts.test.ts`, dan `tests/unit/admin-and-seo-enhancements.test.ts` serta memverifikasi `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
 * **Impact:**
   - Pengurus dengan akun berstatus `Admin` maupun `Super Admin` kini memiliki hak akses penuh yang setara tanpa hambatan antar-menu (termasuk Kelola Admin, reset sandi pengurus lain, dan pengaturan SMTP), sementara akun `Editor` tetap terisolasi dengan aman.
+
+
+## [DONE] Perbaikan Menyeluruh Bug Panel Admin + Status Email & Kirim Ulang Massal E-Tiket
+
+* **Status:** Selesai (Production Ready)
+* **Feature:**
+  1. **Status Email per Tiket & Filter "Email Belum Terkirim":** Menampilkan badge status email (`Email terkirim`, `Email gagal`, `Menunggu kirim`, `Belum terkirim`) pada setiap baris daftar tiket dan modal cadangan server di `ManajemenTiket.vue`, lengkap dengan filter khusus `Email Belum Terkirim` beserta penghitung otomatis.
+  2. **Kirim Ulang Massal E-Tiket yang Gagal/Belum Terkirim:** Menambahkan endpoint `POST /api/admin/events/[id]/tickets/resend-failed` dan tombol konfirmasi 2 tahap pada bilah alat tiket (khusus `Admin`/`Super Admin`) yang mendeduplikasi kiriman berdasarkan `response_id` (mencegah email ganda pada mode rombongan `per_participant`), melewati tiket yang sudah `sent` atau tanpa email, membatasi 50 email per batch dengan jeda aman SMTP, dan memperbarui status `form_responses.email_status`.
+  3. **Perbaikan 7 Bug Panel Admin:** Penyelarasan guard UI/halaman `Editor` (`pengaturan.vue`, `formulir.vue`, `SubNavKegiatan.vue`, `respons.vue`, `ManajemenTiket.vue`), perbaikan tautan pintasan dashboard (`/baru`), pembaruan salinan bantuan (`FormLogin.vue`, `akun.vue`), pencarian respons akurat berbasis nilai (`shared/utils/forms/search.ts`), penambahan `timeZone: TIMEZONE` (`Asia/Jakarta`) pada jam presensi (`ManajemenTiket.vue`, `PindaiTiket.vue`), serta pencatatan & sinkronisasi status email saat kirim ulang tunggal/massal.
+* **Technical Implementation:**
+  - Server & API: `server/utils/tickets/data.ts` (mengikutsertakan `email_status` & `email_sent_at`), `server/utils/tickets/resend-email.ts`, `server/api/admin/tickets/[ticketId]/resend-email.post.ts`, dan `server/api/admin/events/[id]/tickets/resend-failed.post.ts`.
+  - Shared & UI: `shared/types/db.ts`, `shared/utils/forms/search.ts`, `app/components/admin/tiket/ManajemenTiket.vue`, `app/components/admin/tiket/PindaiTiket.vue`, `app/pages/admin/index.vue`, `app/pages/admin/pengaturan.vue`, `app/pages/admin/kegiatan/[id]/formulir.vue`, `app/components/admin/SubNavKegiatan.vue`, `app/pages/admin/kegiatan/[id]/respons.vue`, `app/components/admin/FormLogin.vue`, dan `app/pages/admin/akun.vue`.
+  - Verifikasi Otomatis: Menambahkan `tests/unit/bugfixes-and-ticket-email-resend.test.ts` serta lulus `npm test`, `npm run lint`, `npm run typecheck`, dan `npm run build`.
+* **Impact:**
+  - Panitia dapat langsung melihat tiket mana saja yang belum menerima email E-Tiket dan mengirim ulang semuanya dalam satu klik tanpa duplikasi email rombongan, sementara seluruh ketidaksinkronan peran `Editor`, pintasan dashboard, pencarian respons, dan zona waktu WIB telah terselesaikan tuntas.

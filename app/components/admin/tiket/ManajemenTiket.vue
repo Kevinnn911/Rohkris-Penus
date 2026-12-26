@@ -2,8 +2,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
-import type { AdminRole, TicketWithBenefits } from "#shared/types/db";
+import type { AdminRole, FormEmailStatus, TicketWithBenefits } from "#shared/types/db";
 import { cn } from "#shared/utils/cn";
+import { TIMEZONE } from "#shared/utils/date";
 import {
   buildTicketWhatsappMessage,
   toWhatsappChatUrl,
@@ -23,12 +24,15 @@ type LocalTicketPatch = {
   checkinState?: CheckinStatePatch;
   memberStates?: Record<string, CheckinStatePatch>;
   claimedBenefits?: Record<string, BenefitPatch>;
+  emailStatus?: FormEmailStatus;
+  emailSentAt?: string | null;
 };
 
 const FILTER_OPTIONS = [
   { id: "all", label: "Semua" },
   { id: "unattended", label: "Belum Hadir" },
   { id: "attended", label: "Hadir" },
+  { id: "email_unsent", label: "Email Belum Terkirim" },
 ] as const;
 
 const props = withDefaults(
@@ -63,7 +67,7 @@ const PAGE_SIZE = 30;
 const localPatches = ref<Record<string, LocalTicketPatch>>({});
 const search = ref("");
 const debouncedSearch = ref("");
-const filterStatus = ref<"all" | "unattended" | "attended">("all");
+const filterStatus = ref<"all" | "unattended" | "attended" | "email_unsent">("all");
 const currentPage = ref(1);
 const selectedTicketId = ref<string | null>(null);
 const qrDataUrl = ref<string | null>(null);
@@ -73,6 +77,8 @@ const loadingQr = ref(false);
 const copiedCode = ref<string | null>(null);
 const copiedTicketLink = ref(false);
 const confirmUndoKey = ref<string | null>(null);
+const confirmBulkResend = ref(false);
+const bulkResending = ref(false);
 const pending = ref(false);
 const notif = ref<{ ok: boolean; message: string } | null>(null);
 
@@ -196,6 +202,8 @@ const tickets = computed<TicketWithBenefits[]>(() =>
       checkin_status: nextCheckinStatus,
       checkin_at: nextCheckinAt,
       checked_in_by_name: nextCheckedInByName,
+      email_status: patch.emailStatus ?? t.email_status,
+      email_sent_at: patch.emailSentAt !== undefined ? patch.emailSentAt : t.email_sent_at,
       participants: nextParticipants,
       benefits: nextBenefits,
     };
@@ -248,10 +256,57 @@ onBeforeUnmount(() => {
   }
 });
 
+function isTicketEmailUnsent(t: TicketWithBenefits): boolean {
+  return Boolean(t.attendee_email?.trim()) && t.email_status !== "sent";
+}
+
+function getEmailStatusMeta(status: FormEmailStatus | null | undefined): {
+  label: string;
+  badgeClass: string;
+} {
+  if (status === "sent") {
+    return {
+      label: "Email terkirim",
+      badgeClass: "bg-sage-100 text-sage-700 ring-1 ring-inset ring-sage-300/80",
+    };
+  }
+  if (status === "failed") {
+    return {
+      label: "Email gagal",
+      badgeClass: "bg-danger-50 text-danger-700 ring-1 ring-inset ring-danger-600/20",
+    };
+  }
+  if (status === "pending") {
+    return {
+      label: "Menunggu kirim",
+      badgeClass: "bg-amber-100 text-amber-800 ring-1 ring-inset ring-amber-300/70",
+    };
+  }
+  return {
+    label: "Belum terkirim",
+    badgeClass: "bg-amber-100 text-amber-800 ring-1 ring-inset ring-amber-300/70",
+  };
+}
+
+const unsentEmailTicketCount = computed(
+  () => tickets.value.filter((t) => isTicketEmailUnsent(t)).length,
+);
+
+const unsentEmailResponseCount = computed(() => {
+  const uniqueResponses = new Set<string>();
+  for (const t of tickets.value) {
+    if (isTicketEmailUnsent(t)) {
+      uniqueResponses.add(t.response_id);
+    }
+  }
+  return uniqueResponses.size;
+});
+
 const filteredTickets = computed(() =>
   tickets.value.filter((t) => {
     if (filterStatus.value === "unattended" && t.checkin_status !== "unattended") return false;
     if (filterStatus.value === "attended" && t.checkin_status !== "attended") return false;
+    if (filterStatus.value === "email_unsent" && !isTicketEmailUnsent(t)) return false;
 
     if (!debouncedSearch.value.trim()) return true;
     const term = debouncedSearch.value.toLowerCase();
@@ -319,6 +374,7 @@ const stats = computed(() => {
 
 function formatJamLokal(iso: string): string {
   return new Date(iso).toLocaleTimeString("id-ID", {
+    timeZone: TIMEZONE,
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -679,11 +735,35 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
   pending.value = true;
   notif.value = null;
   try {
-    const res = await $fetch<{ ok: boolean; message: string }>(
+    const res = await $fetch<{ ok: boolean; message: string; emailSentAt?: string }>(
       `/api/admin/tickets/${encodeURIComponent(ticketId)}/resend-email`,
       { method: "POST" },
     );
     notif.value = res;
+    const targetTicket = tickets.value.find((item) => item.id === ticketId);
+    if (targetTicket) {
+      const siblingIds = tickets.value
+        .filter((item) => item.response_id === targetTicket.response_id)
+        .map((item) => item.id);
+      const nextPatches = { ...localPatches.value };
+      for (const sid of siblingIds) {
+        const current = tickets.value.find((item) => item.id === sid);
+        const existing = nextPatches[sid] ?? {};
+        if (res.ok) {
+          nextPatches[sid] = {
+            ...existing,
+            emailStatus: "sent",
+            emailSentAt: res.emailSentAt ?? new Date().toISOString(),
+          };
+        } else if (current?.email_status !== "sent") {
+          nextPatches[sid] = {
+            ...existing,
+            emailStatus: "failed",
+          };
+        }
+      }
+      localPatches.value = nextPatches;
+    }
   } catch (err) {
     notif.value = {
       ok: false,
@@ -691,6 +771,33 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
     };
   } finally {
     pending.value = false;
+  }
+}
+
+async function handleKirimUlangMassal(): Promise<void> {
+  if (bulkResending.value) return;
+  bulkResending.value = true;
+  confirmBulkResend.value = false;
+  notif.value = null;
+  try {
+    const res = await $fetch<{
+      ok: boolean;
+      message: string;
+      sentCount: number;
+      failedCount: number;
+      remainingCount: number;
+    }>(`/api/admin/events/${encodeURIComponent(props.eventId)}/tickets/resend-failed`, {
+      method: "POST",
+    });
+    notif.value = { ok: res.ok, message: res.message };
+    emit("refresh");
+  } catch (err) {
+    notif.value = {
+      ok: false,
+      message: parseAdminFetchError(err, "Gagal mengirim ulang email secara massal.").message,
+    };
+  } finally {
+    bulkResending.value = false;
   }
 }
 </script>
@@ -789,8 +896,59 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
             @click="filterStatus = f.id"
           >
             {{ f.label }}
+            <span
+              v-if="f.id === 'email_unsent' && unsentEmailTicketCount > 0"
+              :class="
+                cn(
+                  'ml-1 inline-flex rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums',
+                  filterStatus === f.id
+                    ? 'bg-gold-300 text-navy-950'
+                    : 'bg-danger-50 text-danger-700 ring-1 ring-inset ring-danger-600/20',
+                )
+              "
+            >
+              {{ unsentEmailTicketCount }}
+            </span>
           </button>
         </div>
+
+        <template v-if="canAdminManage && unsentEmailResponseCount > 0">
+          <div v-if="confirmBulkResend" class="flex flex-wrap items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1">
+            <span class="text-xs font-medium text-amber-900">
+              Kirim ke {{ unsentEmailResponseCount }} email?
+            </span>
+            <button
+              type="button"
+              :disabled="bulkResending"
+              class="pressable rounded-full bg-navy-950 px-3 py-1 text-xs font-semibold text-white hover:bg-navy-800 disabled:opacity-50"
+              @click="handleKirimUlangMassal"
+            >
+              Ya, Kirim
+            </button>
+            <button
+              type="button"
+              class="px-1.5 text-xs font-medium text-navy-700 underline underline-offset-2"
+              @click="confirmBulkResend = false"
+            >
+              Batal
+            </button>
+          </div>
+          <button
+            v-else
+            type="button"
+            :disabled="bulkResending || pending"
+            title="Kirim ulang E-Tiket ke semua peserta yang emailnya gagal atau belum terkirim"
+            class="pressable inline-flex min-h-10 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            @click="confirmBulkResend = true"
+          >
+            <UiIcon name="mail" class="size-3.5" />
+            {{
+              bulkResending
+                ? "Mengirim ulang..."
+                : `Kirim Ulang Belum Terkirim (${unsentEmailResponseCount})`
+            }}
+          </button>
+        </template>
 
         <button
           type="button"
@@ -896,8 +1054,19 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
                   </span>
                 </div>
 
-                <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-navy-500">
+                <div class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-navy-500">
                   <span>{{ t.attendee_email ?? "Tanpa email" }}</span>
+                  <span
+                    v-if="t.attendee_email"
+                    :class="
+                      cn(
+                        'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                        getEmailStatusMeta(t.email_status).badgeClass,
+                      )
+                    "
+                  >
+                    {{ getEmailStatusMeta(t.email_status).label }}
+                  </span>
                   <span
                     v-if="
                       t.representative_name &&
@@ -1032,9 +1201,9 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
                   </a>
 
                   <button
-                    v-if="t.attendee_email"
+                    v-if="canAdminManage && t.attendee_email"
                     type="button"
-                    :disabled="pending"
+                    :disabled="pending || bulkResending"
                     title="Kirim ulang tiket ke email peserta"
                     class="pressable inline-flex size-8 items-center justify-center rounded-full text-navy-600 ring-1 ring-inset ring-navy-300 hover:bg-navy-50 hover:text-navy-950 disabled:opacity-50"
                     @click="handleKirimUlangEmail(t.id)"
@@ -1206,9 +1375,25 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
 
             <!-- Tombol Aksi Cepat Panitia -->
             <div class="space-y-4 rounded-2xl border border-navy-200/80 bg-white p-4 print:hidden">
-              <p class="text-xs font-semibold tracking-wider text-navy-600 uppercase">
-                Aksi Panitia Langsung
-              </p>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs font-semibold tracking-wider text-navy-600 uppercase">
+                  Aksi Panitia Langsung
+                </p>
+                <span
+                  v-if="selectedTicket.attendee_email"
+                  :class="
+                    cn(
+                      'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                      getEmailStatusMeta(selectedTicket.email_status).badgeClass,
+                    )
+                  "
+                >
+                  {{ getEmailStatusMeta(selectedTicket.email_status).label }}
+                  <template v-if="selectedTicket.email_status === 'sent' && selectedTicket.email_sent_at">
+                    ({{ formatJamLokal(selectedTicket.email_sent_at) }} WIB)
+                  </template>
+                </span>
+              </div>
 
               <div
                 v-if="(selectedTicket.participants ?? []).length > 0"
@@ -1431,11 +1616,11 @@ async function handleKirimUlangEmail(ticketId: string): Promise<void> {
                 </UiButton>
 
                 <UiButton
-                  v-if="selectedTicket.attendee_email"
+                  v-if="canAdminManage && selectedTicket.attendee_email"
                   type="button"
                   variant="ghost"
                   size="sm"
-                  :disabled="pending"
+                  :disabled="pending || bulkResending"
                   @click="handleKirimUlangEmail(selectedTicket.id)"
                 >
                   <UiIcon name="mail" class="size-4" />

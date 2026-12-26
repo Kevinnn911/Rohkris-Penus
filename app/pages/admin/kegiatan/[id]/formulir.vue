@@ -7,6 +7,7 @@ import type { AdminEventFormResponse } from "#shared/types/admin";
 definePageMeta({
   layout: "admin",
   middleware: ["admin-auth"],
+  requireSuperAdmin: true,
   key: (route) => route.fullPath,
 });
 

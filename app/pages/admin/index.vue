@@ -19,13 +19,24 @@ const { data, error } = await useAsyncData<AdminDashboardResponse>(
   () => $fetch<AdminDashboardResponse>("/api/admin/dashboard", { headers }),
 );
 
-const PINTASAN: ReadonlyArray<{ href: string; label: string; icon: UiIconName }> = [
+const PINTASAN_DASAR: ReadonlyArray<{ href: string; label: string; icon: UiIconName }> = [
   { href: "/admin/kegiatan", label: "Kelola Kegiatan", icon: "calendar" },
-  { href: "/admin/galeri", label: "Tambah Dokumentasi", icon: "image" },
-  { href: "/admin/berita", label: "Tulis Berita", icon: "edit" },
-  { href: "/admin/pengumuman", label: "Buat Pengumuman", icon: "megaphone" },
-  { href: "/admin/pengaturan", label: "Pengaturan Situs", icon: "settings" },
+  { href: "/admin/galeri/baru", label: "Tambah Dokumentasi", icon: "image" },
+  { href: "/admin/berita/baru", label: "Tulis Berita", icon: "edit" },
+  { href: "/admin/pengumuman/baru", label: "Buat Pengumuman", icon: "megaphone" },
 ];
+
+const pintasan = computed(() => {
+  const role = data.value?.admin.role;
+  if (role === "super_admin" || role === "admin") {
+    return [
+      ...PINTASAN_DASAR,
+      { href: "/admin/pengaturan", label: "Pengaturan Situs", icon: "settings" as UiIconName },
+      { href: "/admin/akses", label: "Kelola Admin", icon: "shield" as UiIconName },
+    ];
+  }
+  return PINTASAN_DASAR;
+});
 
 const STATUS_TONE: Record<string, BadgeTone> = {
   published: "success",
@@ -145,7 +156,7 @@ const statCards = computed(() => {
       </h2>
       <p class="mt-1.5 text-navy-600">Aksi yang paling sering dipakai pengurus.</p>
       <ul class="mt-5 flex flex-wrap gap-3">
-        <li v-for="item in PINTASAN" :key="item.href">
+        <li v-for="item in pintasan" :key="item.href">
           <UiButtonLink :href="item.href" variant="secondary">
             <UiIcon :name="item.icon" class="size-4" />
             {{ item.label }}

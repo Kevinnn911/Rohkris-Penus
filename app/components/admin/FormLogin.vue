@@ -84,8 +84,8 @@ async function handleSubmit() {
     <p class="flex items-start gap-2.5 rounded-2xl bg-ivory-100 px-4 py-3 text-xs leading-relaxed text-navy-600">
       <UiIcon name="info" class="mt-px size-4 shrink-0 text-navy-500" />
       <span>
-        Akun admin dibuat oleh super admin melalui menu Kelola Admin. Hubungi pembina bila Anda
-        belum memiliki akses.
+        Akun pengurus dibuat oleh Admin atau Super Admin melalui menu Kelola Admin. Hubungi pembina
+        bila Anda belum memiliki akses.
       </span>
     </p>
   </form>

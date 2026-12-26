@@ -7,7 +7,9 @@ import type {
   AdminEventResponsesResponse,
 } from "#shared/types/admin";
 import type { UiIconName } from "#shared/types/ui";
+import type { AdminAuthState } from "#shared/utils/admin-route-guard";
 import { cn } from "#shared/utils/cn";
+import { extractResponseSearchText } from "#shared/utils/forms/search";
 
 definePageMeta({
   layout: "admin",
@@ -22,6 +24,11 @@ const emit = defineEmits<{
 const route = useRoute();
 const eventId = computed(() => String(route.params.id ?? ""));
 const headers = useRequestHeaders(["cookie"]);
+const authState = useState<AdminAuthState | null>("admin-auth-state", () => null);
+const canManageResponses = computed(() => {
+  const role = authState.value?.admin?.role;
+  return role === "super_admin" || role === "admin";
+});
 
 const { data, error, refresh } = await useAsyncData<AdminEventResponsesResponse>(
   () => `admin-event-responses-${eventId.value}`,
@@ -79,11 +86,7 @@ const filteredResponses = computed<AdminEventResponseItem[]>(() => {
   const all = data.value?.responses ?? [];
   const q = searchIndividu.value.trim().toLowerCase();
   if (!q) return all;
-  return all.filter((item) => {
-    if (item.email && item.email.toLowerCase().includes(q)) return true;
-    const rawJson = JSON.stringify(item.answers).toLowerCase();
-    return rawJson.includes(q);
-  });
+  return all.filter((item) => extractResponseSearchText(item).includes(q));
 });
 
 const effectiveTotal = computed(() => filteredResponses.value.length);
@@ -159,7 +162,7 @@ async function handleDeletedAll(): Promise<void> {
         :judul="judulHalaman"
         :deskripsi="`${data.event.title}${kuotaSuffix}.`"
       >
-        <template v-if="data.total > 0" #aksi>
+        <template v-if="canManageResponses && data.total > 0" #aksi>
           <AdminResponsAksiRespons
             mode="csv"
             :event-id="eventId"
@@ -201,6 +204,7 @@ async function handleDeletedAll(): Promise<void> {
           </nav>
 
           <AdminResponsAksiRespons
+            v-if="canManageResponses"
             mode="all"
             :event-id="eventId"
             :total="data.total"
@@ -284,7 +288,7 @@ async function handleDeletedAll(): Promise<void> {
             }"
             :files="activeItem.files"
           >
-            <template #aksi>
+            <template v-if="canManageResponses" #aksi>
               <AdminResponsAksiRespons
                 mode="single"
                 :event-id="eventId"

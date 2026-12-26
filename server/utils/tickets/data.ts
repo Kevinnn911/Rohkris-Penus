@@ -2,6 +2,7 @@
 
 import type {
   EventTicketRow,
+  FormEmailStatus,
   TicketBenefitConfig,
   TicketBenefitRow,
   TicketParticipantRow,
@@ -384,9 +385,15 @@ export async function getEventTickets(
       EventTicketRow & {
         checked_in_by_name?: string | null;
         response_answers?: string | null;
+        email_status?: FormEmailStatus | null;
+        email_sent_at?: string | null;
       }
     >(
-      `SELECT t.*, u.display_name AS checked_in_by_name, r.answers AS response_answers
+      `SELECT t.*,
+              u.display_name AS checked_in_by_name,
+              r.answers AS response_answers,
+              r.email_status AS email_status,
+              r.email_sent_at AS email_sent_at
        FROM event_tickets t
        LEFT JOIN admin_users u ON t.checked_in_by = u.id
        LEFT JOIN form_responses r ON t.response_id = r.id

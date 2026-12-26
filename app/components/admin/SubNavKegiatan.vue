@@ -3,6 +3,7 @@
 import { computed } from "vue";
 
 import type { RegistrationMode } from "#shared/types/db";
+import type { AdminAuthState } from "#shared/utils/admin-route-guard";
 
 const props = withDefaults(
   defineProps<{
@@ -18,19 +19,28 @@ const props = withDefaults(
 );
 
 const route = useRoute();
+const authState = useState<AdminAuthState | null>("admin-auth-state", () => null);
+const canManageForm = computed(() => {
+  const role = authState.value?.admin?.role;
+  return role === "super_admin" || role === "admin";
+});
 const dasar = computed(() => `/admin/kegiatan/${props.eventId}`);
 
 const tab = computed(() => {
   const path = route.path;
   const base = dasar.value;
-  return [
+  const items = [
     { href: base, label: "Detail", aktif: path === base || path === `${base}/`, jumlah: null as number | null },
-    {
+  ];
+  if (canManageForm.value) {
+    items.push({
       href: `${base}/formulir`,
       label: "Formulir",
       aktif: path.startsWith(`${base}/formulir`),
       jumlah: null as number | null,
-    },
+    });
+  }
+  items.push(
     {
       href: `${base}/respons`,
       label: "Respons",
@@ -49,7 +59,8 @@ const tab = computed(() => {
       aktif: path.startsWith(`${base}/scan`),
       jumlah: null as number | null,
     },
-  ];
+  );
+  return items;
 });
 </script>
 

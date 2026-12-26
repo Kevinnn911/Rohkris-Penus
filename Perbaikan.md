@@ -581,3 +581,23 @@
 * **Root Cause:** Halaman `Pengaturan Situs` (`settings.put.ts` & menu sidebar `admin.vue`) dapat diakses oleh peran `super_admin` dan `admin`, namun bagian `Pengaturan Email & SMTP` sebelumnya dibatasi hanya untuk `super_admin`, sehingga akun berperan `admin` melihat keterangan konfigurasi email pada judul halaman tetapi formulir SMTP-nya tersembunyi.
 * **Solution:** Menyelaraskan izin endpoint `mail-settings` (`GET`/`PUT`/`DELETE`/`POST /test`) dan tampilan `AdminFormPengaturanEmail` pada `app/pages/admin/pengaturan.vue` untuk mengizinkan peran `super_admin` dan `admin` (tetap memblokir peran `editor` dengan HTTP 403), serta memperbarui pengujian di `tests/unit/mail-settings.test.ts`.
 * **Target Deadline:** Selesai (2026-12-25)
+
+
+## [P2] Ketidaksinkronan Guard UI `Editor`, Pintasan Dashboard, Pencarian Respons Mentah, Zona Waktu WIB, & Status Gagal Kirim Ulang Email
+
+* **Priority:** P2 (MEDIUM)
+* **Location:** `app/pages/admin/index.vue`, `app/pages/admin/pengaturan.vue`, `app/pages/admin/kegiatan/[id]/formulir.vue`, `app/components/admin/SubNavKegiatan.vue`, `app/pages/admin/kegiatan/[id]/respons.vue`, `shared/utils/forms/search.ts`, `app/components/admin/FormLogin.vue`, `app/pages/admin/akun.vue`, `app/components/admin/tiket/ManajemenTiket.vue`, `app/components/admin/tiket/PindaiTiket.vue`, `server/utils/tickets/resend-email.ts`
+* **Severity:** Medium (RBAC UX Consistency, Timezone Correctness, & Search Accuracy)
+* **Status:** Resolved (Production Ready)
+* **Root Cause:**
+  1. Peran `Editor` masih dapat mengakses `/admin/pengaturan` & `/admin/kegiatan/[id]/formulir`, melihat pintasan **Pengaturan Situs**, tombol **CSV/Hapus respons** di `respons.vue`, serta tombol **Kirim Ulang Email** di `ManajemenTiket.vue`, yang baru gagal dengan HTTP 403/404 ketika dijalankan.
+  2. Tautan pintasan **Tambah Dokumentasi**, **Tulis Berita**, dan **Buat Pengumuman** di `app/pages/admin/index.vue` mengarah ke halaman daftar alih-alih halaman `/baru`.
+  3. Teks bantuan pada `FormLogin.vue` dan `akun.vue` masih menyebut "hanya Super Admin" setelah penyetaraan peran `Admin` dan `Super Admin`.
+  4. Pencarian respons di `respons.vue` memakai `JSON.stringify(item.answers)` yang ikut mencocokkan ID internal pertanyaan JSON (`qnama00001`, `repName`, dll.).
+  5. Pemformat jam lokal `toLocaleTimeString` pada `ManajemenTiket.vue` dan `PindaiTiket.vue` tidak menetapkan `timeZone: TIMEZONE` (`Asia/Jakarta`), dan gagal kirim ulang email pada `resend-email.post.ts` tidak memperbarui `email_status = 'failed'`.
+* **Solution:**
+  1. Memasang `requireSuperAdmin: true` (mengizinkan `admin` & `super_admin`, memblokir `editor`) pada `pengaturan.vue` & `formulir.vue`, menyembunyikan tab `Formulir` (`SubNavKegiatan.vue`), pintasan sensitif (`admin/index.vue`), tombol CSV/Hapus respons (`respons.vue`), dan tombol kirim ulang email (`ManajemenTiket.vue`) bagi peran `Editor`.
+  2. Mengarahkan pintasan dashboard langsung ke `/admin/galeri/baru`, `/admin/berita/baru`, dan `/admin/pengumuman/baru`, serta memperbarui teks bantuan `FormLogin.vue` dan `akun.vue`.
+  3. Membuat helper murni `extractResponseSearchText` (`shared/utils/forms/search.ts`) agar pencarian respons hanya memeriksa nilai jawaban, email, anggota kolektif, dan nama berkas.
+  4. Menambahkan `timeZone: TIMEZONE` di `ManajemenTiket.vue` dan `PindaiTiket.vue`, serta mengekstrak `server/utils/tickets/resend-email.ts` yang memperbarui `email_status` (`sent`/`failed`) dan menyinkronkan tampilan badge di UI secara langsung.
+* **Target Deadline:** Selesai (2026-12-26)
